@@ -16,6 +16,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     required this.currentUser,
     ShopFeed? feed,
     DateTime Function() clock = DateTime.now,
+    this.refreshEvery,
   }) : feed = feed ?? OnlineShopFeed(repository: repository, clock: clock),
        _clock = clock,
        super(const ShopLoading()) {
@@ -34,11 +35,23 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
   final ShopFeed feed;
   final User currentUser;
   final DateTime Function() _clock;
+
+  /// Koliko često se server pita sam od sebe; `null` znači samo na zahtev.
+  final Duration? refreshEvery;
   StreamSubscription<ShopSnapshot?>? _snapshots;
+  Timer? _poll;
 
   Future<void> _onLoad(LoadShopDataEvent event, Emitter<ShopState> emit) async {
     _snapshots ??= feed.watch().listen((snapshot) => add(ShopSnapshotArrived(snapshot)));
-    if (state is! ShopLoaded) emit(const ShopLoading());
+    if (refreshEvery case final period? when _poll == null) {
+      // Bez ovoga bi stanje veze na ekranu zastarelo dok korisnik ništa ne radi.
+      _poll = Timer.periodic(period, (_) {
+        if (!isClosed) add(const LoadShopDataEvent(background: true));
+      });
+    }
+    // Ponovni pokušaj posle greške pokazuje da se nešto dešava; osvežavanje
+    // u pozadini ne sme da zameni ekran indikatorom učitavanja.
+    if (!event.background && state is ShopError) emit(const ShopLoading());
     await _refresh(emit);
   }
 
@@ -49,15 +62,13 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     final current = state;
     // Noviji uspešan odgovor servera briše razlog prethodnog neuspeha;
     // podaci iz izvora koji su stariji od neuspeha ga zadržavaju.
-    final failure = switch (current) {
-      ShopLoaded(:final refreshedAt?) when snapshot.refreshedAt.isAfter(refreshedAt) => null,
-      ShopLoaded(:final refreshFailure) => refreshFailure,
-      ShopError(:final cause) => cause,
-      _ => null,
+    final failure = switch (current.refreshedAt) {
+      final previous? when snapshot.refreshedAt.isAfter(previous) => null,
+      _ => current.refreshFailure,
     };
     final visible = snapshot.products.where((p) => p.published).toList();
     if (visible.isEmpty && snapshot.orders.isEmpty) {
-      emit(const ShopEmpty());
+      emit(ShopEmpty(refreshedAt: snapshot.refreshedAt, refreshFailure: failure));
       return;
     }
     emit(_loadedFrom(snapshot, refreshFailure: failure));
@@ -68,8 +79,13 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     try {
       await feed.refresh();
       final current = state;
-      if (current is ShopLoaded && current.refreshFailure != null) {
-        emit(current.copyWith(clearRefreshFailure: true));
+      switch (current) {
+        case ShopLoaded(refreshFailure: _?):
+          emit(current.copyWith(clearRefreshFailure: true));
+        case ShopEmpty(refreshFailure: _?):
+          emit(ShopEmpty(refreshedAt: current.refreshedAt));
+        default:
+          break;
       }
     } catch (cause) {
       final current = state;
@@ -77,7 +93,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
         case ShopLoaded():
           emit(current.copyWith(refreshFailure: cause));
         case ShopEmpty():
-          break;
+          emit(ShopEmpty(refreshedAt: current.refreshedAt, refreshFailure: cause));
         case ShopLoading() || ShopError():
           emit(ShopError(loadFailedMessage, cause: cause));
       }
@@ -302,6 +318,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
 
   @override
   Future<void> close() async {
+    _poll?.cancel();
     await _snapshots?.cancel();
     return super.close();
   }

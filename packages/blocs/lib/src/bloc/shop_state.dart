@@ -74,6 +74,12 @@ final class ActionFailed extends ShopFeedback {
 sealed class ShopState extends Equatable {
   const ShopState();
 
+  /// Kada je server poslednji put uspešno odgovorio; `null` dok nije nijednom.
+  DateTime? get refreshedAt => null;
+
+  /// Zašto poslednje osvežavanje nije uspelo; `null` kada jeste.
+  Object? get refreshFailure => null;
+
   @override
   List<Object?> get props => [];
 }
@@ -82,8 +88,18 @@ final class ShopLoading extends ShopState {
   const ShopLoading();
 }
 
+/// Server je odgovorio, a kupac nema ni ponudu ni porudžbine.
 final class ShopEmpty extends ShopState {
-  const ShopEmpty();
+  const ShopEmpty({this.refreshedAt, this.refreshFailure});
+
+  @override
+  final DateTime? refreshedAt;
+
+  @override
+  final Object? refreshFailure;
+
+  @override
+  List<Object?> get props => [refreshedAt, refreshFailure];
 }
 
 /// Podataka još nema, a osvežavanje nije uspelo.
@@ -93,6 +109,9 @@ final class ShopError extends ShopState {
 
   /// Zašto osvežavanje nije uspelo (npr. [RepositoryUnavailable]).
   final Object? cause;
+
+  @override
+  Object? get refreshFailure => cause;
 
   @override
   List<Object?> get props => [message, cause];
@@ -113,11 +132,11 @@ final class ShopLoaded extends ShopState {
   final Map<UserId, User> producers;
   final ShopFeedback? feedback;
 
-  /// Kada je server poslednji put uspešno odgovorio.
+  @override
   final DateTime? refreshedAt;
 
-  /// Zašto poslednje osvežavanje nije uspelo; podaci na ekranu su tada
-  /// poslednji poznati, od [refreshedAt].
+  /// Podaci na ekranu su tada poslednji poznati, od [refreshedAt].
+  @override
   final Object? refreshFailure;
 
   String producerName(UserId id) =>

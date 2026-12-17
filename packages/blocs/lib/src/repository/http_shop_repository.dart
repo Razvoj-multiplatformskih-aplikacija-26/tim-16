@@ -107,12 +107,12 @@ final class HttpShopRepository implements ShopRepository, ProductManagementRepos
 
 Exception rejectionOf(int status, List<int> bodyBytes) {
   final problem = _readProblem(bodyBytes);
-  if (problem == null) return RepositoryUnavailable('HTTP $status bez greške iz ugovora');
+  if (problem == null) return RepositoryUnavailable('HTTP $status bez greške iz ugovora', serverFault: true);
 
   if (domainErrorOf(problem) case final error?) return ActionRejected(error);
 
   if (problem.status >= 500 || _technicalCodes.contains(problem.code)) {
-    return RepositoryUnavailable('${problem.status} ${problem.code}');
+    return RepositoryUnavailable('${problem.status} ${problem.code}', serverFault: true);
   }
 
   return ActionRefused(problem.code, params: problem.params);

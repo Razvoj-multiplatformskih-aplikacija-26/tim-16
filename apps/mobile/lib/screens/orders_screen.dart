@@ -19,7 +19,7 @@ class OrdersScreen extends StatelessWidget {
       body: BlocBuilder<ShopBloc, ShopState>(
         builder: (context, state) => switch (state) {
           ShopLoading() => const Center(child: CircularProgressIndicator()),
-          ShopError(:final message) => ErrorView(message: message),
+          final ShopError error => ErrorView(message: error.userMessage),
           ShopEmpty() => const _EmptyOrders(),
           final ShopLoaded loaded => loaded.orders.isEmpty
               ? const _EmptyOrders()
@@ -49,9 +49,28 @@ class _OrdersList extends StatelessWidget {
 
   final List<Order> orders;
 
+  /// Povuci nadole: osveži sa servera. Indikator nestaje kada stigne odgovor
+  /// ili razlog neuspeha, a najkasnije posle isteka vremena zahteva.
+  Future<void> _refresh(BuildContext context) async {
+    final bloc = context.read<ShopBloc>();
+    final before = bloc.state;
+    bloc.add(const LoadShopDataEvent());
+    await bloc.stream
+        .firstWhere((s) => s.refreshedAt != before.refreshedAt || s.refreshFailure != before.refreshFailure)
+        .timeout(const Duration(seconds: 12), onTimeout: () => bloc.state);
+  }
+
   @override
   Widget build(BuildContext context) {
+    return RefreshIndicator(
+      onRefresh: () => _refresh(context),
+      child: _list(context),
+    );
+  }
+
+  Widget _list(BuildContext context) {
     return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       itemCount: orders.length,
       separatorBuilder: (_, _) => const SizedBox(height: 12),

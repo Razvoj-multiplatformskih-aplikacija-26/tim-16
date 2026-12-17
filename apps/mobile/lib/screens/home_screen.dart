@@ -96,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
               builder: (context, state) => switch (state) {
                 ShopLoading() =>
                 const Center(child: CircularProgressIndicator()),
-                ShopError(:final message) => ErrorView(message: message),
+                final ShopError error => ErrorView(message: error.userMessage),
                 ShopEmpty() =>
                 const Center(child: Text('Nema dostupnih proizvoda.')),
                 final ShopLoaded loaded => _ProductList(

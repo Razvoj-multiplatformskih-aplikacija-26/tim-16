@@ -22,6 +22,7 @@ class SessionGate extends StatelessWidget {
           repository: context.read<ShopRepository>(),
           feed: context.read<ShopFeed>(),
           currentUser: user,
+          refreshEvery: const Duration(seconds: 30),
         )..add(const LoadShopDataEvent()),
         child: const SvezkoApp(),
       ),

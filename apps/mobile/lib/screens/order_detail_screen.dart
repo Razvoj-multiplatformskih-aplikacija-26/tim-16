@@ -20,7 +20,7 @@ class OrderDetailScreen extends StatelessWidget {
       body: BlocBuilder<ShopBloc, ShopState>(
         builder: (context, state) => switch (state) {
           ShopLoading() => const Center(child: CircularProgressIndicator()),
-          ShopError(:final message) => ErrorView(message: message),
+          final ShopError error => ErrorView(message: error.userMessage),
           ShopEmpty() => const _NotFound(),
           final ShopLoaded loaded => _content(context, loaded),
         },

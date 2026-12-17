@@ -1,6 +1,7 @@
 import 'package:domain/domain.dart';
 
 import '../bloc/shop_state.dart';
+import '../repository/shop_repository.dart';
 
 extension DomainErrorMessage on DomainError {
   String get message => switch (this) {
@@ -35,6 +36,14 @@ const refusedByServerMessage =
     'Ova radnja trenutno nije dozvoljena. Podaci su osveženi; ako se ponovi, ažurirajte aplikaciju.';
 
 const actionFailedMessage = 'Radnja nije uspela. Pokušajte ponovo.';
+
+/// Zašto podaci nisu osveženi, rečima za korisnika (bez tehničkog teksta).
+String refreshFailureMessage(Object cause) => switch (cause) {
+  RepositoryUnavailable(serverFault: false) => 'Nema veze sa serverom. Proverite internet.',
+  RepositoryUnavailable(serverFault: true) => 'Server trenutno ne radi. Pokušajte malo kasnije.',
+  SessionEnded() => 'Prijava je istekla. Prijavite se ponovo.',
+  _ => 'Podaci nisu osveženi. Pokušajte ponovo.',
+};
 
 String? errorMessageOf(ShopFeedback feedback) => switch (feedback) {
   RuleViolated(:final error) => error.message,

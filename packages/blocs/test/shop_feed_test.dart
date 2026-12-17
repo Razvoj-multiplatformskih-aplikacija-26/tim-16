@@ -71,6 +71,16 @@ final class SwitchableServer implements ShopRepository {
   }
 }
 
+final class EmptyServer extends SwitchableServer {
+  EmptyServer() : super(orders: const []);
+
+  @override
+  Future<List<Product>> loadProducts() async {
+    await super.loadProducts();
+    return const [];
+  }
+}
+
 /// Izvor koji već ima podatke sa prethodnog pokretanja, a server ne odgovara:
 /// tako se ponaša lokalna baza bez mreže.
 final class StoredFeed implements ShopFeed {
@@ -92,6 +102,18 @@ Future<ShopLoaded> loadedWhere(ShopBloc bloc, bool Function(ShopLoaded) test) as
     await bloc.stream.firstWhere((s) => s is ShopLoaded && test(s)) as ShopLoaded;
 
 void main() {
+  group('razlog neuspeha za korisnika', () {
+    test('„nema veze“ i „server ne radi“ su različite poruke, bez tehničkog teksta', () {
+      final noNetwork = refreshFailureMessage(const RepositoryUnavailable('Mreža: Connection refused'));
+      final serverDown = refreshFailureMessage(const RepositoryUnavailable('500 server_error', serverFault: true));
+
+      expect(noNetwork, 'Nema veze sa serverom. Proverite internet.');
+      expect(serverDown, 'Server trenutno ne radi. Pokušajte malo kasnije.');
+      expect('$noNetwork $serverDown', isNot(contains('500')));
+      expect('$noNetwork $serverDown', isNot(contains('Connection')));
+    });
+  });
+
   group('OnlineShopFeed', () {
     test('pre prvog osvežavanja nema podataka, posle ima i zna kada su stigli', () async {
       final feed = OnlineShopFeed(
@@ -154,6 +176,37 @@ void main() {
       bloc.add(const LoadShopDataEvent());
       final back = await loadedWhere(bloc, (s) => s.refreshFailure == null && s.refreshedAt!.hour == 11);
       expect(back.orders.single.id, const OrderId('o1'));
+      await bloc.close();
+    });
+
+    test('osvežavanje po tajmeru primeti prekid veze bez akcije korisnika', () async {
+      final server = SwitchableServer(orders: [orderOf('o1', const Pending())]);
+      final bloc = ShopBloc(
+        repository: server,
+        currentUser: buyer,
+        refreshEvery: const Duration(milliseconds: 20),
+      )..add(const LoadShopDataEvent());
+      await loadedWhere(bloc, (s) => s.refreshedAt != null);
+
+      server.reachable = false;
+
+      final offline = await loadedWhere(bloc, (s) => s.refreshFailure != null);
+      expect(offline.orders.single.id, const OrderId('o1'));
+      await bloc.close();
+    });
+
+    test('kupac bez porudžbina i ponude i dalje zna vreme osvežavanja i razlog neuspeha', () async {
+      final server = EmptyServer();
+      final bloc = ShopBloc(repository: server, currentUser: buyer, clock: () => DateTime.utc(2026, 12, 17, 10))
+        ..add(const LoadShopDataEvent());
+      final empty = await bloc.stream.firstWhere((s) => s is ShopEmpty) as ShopEmpty;
+      expect(empty.refreshedAt, DateTime.utc(2026, 12, 17, 10));
+
+      server.reachable = false;
+      bloc.add(const LoadShopDataEvent());
+      final offline = await bloc.stream.firstWhere((s) => s.refreshFailure != null);
+      expect(offline, isA<ShopEmpty>());
+      expect(offline.refreshedAt, DateTime.utc(2026, 12, 17, 10));
       await bloc.close();
     });
 

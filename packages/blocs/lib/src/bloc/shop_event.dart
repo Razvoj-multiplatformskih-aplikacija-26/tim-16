@@ -12,7 +12,13 @@ sealed class ShopEvent extends Equatable {
 
 /// Počni da pratiš izvor podataka (prvi put) i osveži ga sa servera.
 final class LoadShopDataEvent extends ShopEvent {
-  const LoadShopDataEvent();
+  const LoadShopDataEvent({this.background = false});
+
+  /// Osvežavanje po tajmeru, a ne na zahtev korisnika.
+  final bool background;
+
+  @override
+  List<Object?> get props => [background];
 }
 
 /// Izvor podataka ([ShopFeed]) je javio nove podatke. Šalje ga samo [ShopBloc].

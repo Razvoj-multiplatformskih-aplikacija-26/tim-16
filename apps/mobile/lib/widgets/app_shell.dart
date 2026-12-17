@@ -5,6 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import 'app_bottom_navigation.dart';
+import 'connection_bar.dart';
 
 
 class AppShell extends StatelessWidget {
@@ -44,7 +45,12 @@ class AppShell extends StatelessWidget {
         }
       },
       child: Scaffold(
-        body: navigationShell,
+        body: Column(
+          children: [
+            Expanded(child: navigationShell),
+            const ConnectionBar(),
+          ],
+        ),
         bottomNavigationBar: AppBottomNavigation(
           currentIndex: navigationShell.currentIndex,
           onTap: (index) => navigationShell.goBranch(

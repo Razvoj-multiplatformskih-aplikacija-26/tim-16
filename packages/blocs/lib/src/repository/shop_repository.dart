@@ -41,10 +41,15 @@ final class ActionRefused implements Exception {
   String toString() => 'ActionRefused($code, $params)';
 }
 
+/// Server nije dao odgovor po kome klijent može da postupi.
+///
+/// [serverFault] razlikuje „server je dostupan, ali ne radi“ (5xx, odgovor
+/// mimo ugovora) od „do servera se ne stiže“ (nema mreže, istek vremena).
 final class RepositoryUnavailable implements Exception {
-  const RepositoryUnavailable(this.reason);
+  const RepositoryUnavailable(this.reason, {this.serverFault = false});
 
   final String reason;
+  final bool serverFault;
 
   @override
   String toString() => 'RepositoryUnavailable($reason)';

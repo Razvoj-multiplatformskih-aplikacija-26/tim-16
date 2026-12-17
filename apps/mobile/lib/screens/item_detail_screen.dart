@@ -22,7 +22,7 @@ class ItemDetailScreen extends StatelessWidget {
         ShopLoading() => const _Shell(
           child: Center(child: CircularProgressIndicator()),
         ),
-        ShopError(:final message) => _Shell(child: ErrorView(message: message)),
+        final ShopError error => _Shell(child: ErrorView(message: error.userMessage)),
         ShopEmpty() => const _Shell(child: _NotFound()),
         final ShopLoaded loaded => _loaded(loaded),
       },
