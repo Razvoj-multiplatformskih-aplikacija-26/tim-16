@@ -1,6 +1,8 @@
 import 'package:equatable/equatable.dart';
 import 'package:domain/domain.dart';
 
+import '../repository/shop_feed.dart';
+
 sealed class ShopEvent extends Equatable {
   const ShopEvent();
 
@@ -8,8 +10,19 @@ sealed class ShopEvent extends Equatable {
   List<Object?> get props => [];
 }
 
+/// Počni da pratiš izvor podataka (prvi put) i osveži ga sa servera.
 final class LoadShopDataEvent extends ShopEvent {
   const LoadShopDataEvent();
+}
+
+/// Izvor podataka ([ShopFeed]) je javio nove podatke. Šalje ga samo [ShopBloc].
+final class ShopSnapshotArrived extends ShopEvent {
+  const ShopSnapshotArrived(this.snapshot);
+
+  final ShopSnapshot? snapshot;
+
+  @override
+  List<Object?> get props => [snapshot];
 }
 
 final class CreateOrderEvent extends ShopEvent {

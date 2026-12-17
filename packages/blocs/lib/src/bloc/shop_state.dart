@@ -86,12 +86,16 @@ final class ShopEmpty extends ShopState {
   const ShopEmpty();
 }
 
+/// Podataka još nema, a osvežavanje nije uspelo.
 final class ShopError extends ShopState {
-  const ShopError(this.message);
+  const ShopError(this.message, {this.cause});
   final String message;
 
+  /// Zašto osvežavanje nije uspelo (npr. [RepositoryUnavailable]).
+  final Object? cause;
+
   @override
-  List<Object?> get props => [message];
+  List<Object?> get props => [message, cause];
 }
 
 final class ShopLoaded extends ShopState {
@@ -100,6 +104,8 @@ final class ShopLoaded extends ShopState {
     required this.orders,
     required this.producers,
     this.feedback,
+    this.refreshedAt,
+    this.refreshFailure,
   });
 
   final List<Product> products;
@@ -107,18 +113,35 @@ final class ShopLoaded extends ShopState {
   final Map<UserId, User> producers;
   final ShopFeedback? feedback;
 
+  /// Kada je server poslednji put uspešno odgovorio.
+  final DateTime? refreshedAt;
+
+  /// Zašto poslednje osvežavanje nije uspelo; podaci na ekranu su tada
+  /// poslednji poznati, od [refreshedAt].
+  final Object? refreshFailure;
+
   String producerName(UserId id) =>
       producers[id]?.fullName ?? 'Nepoznat proizvođač';
 
   /// Pažnja: ako se `feedback` ne prosledi, on se BRIŠE (namerno).
-  ShopLoaded copyWith({List<Product>? products, List<Order>? orders, ShopFeedback? feedback}) =>
+  ShopLoaded copyWith({
+    List<Product>? products,
+    List<Order>? orders,
+    Map<UserId, User>? producers,
+    ShopFeedback? feedback,
+    DateTime? refreshedAt,
+    Object? refreshFailure,
+    bool clearRefreshFailure = false,
+  }) =>
       ShopLoaded(
         products: products ?? this.products,
         orders: orders ?? this.orders,
-        producers: producers,
+        producers: producers ?? this.producers,
         feedback: feedback,
+        refreshedAt: refreshedAt ?? this.refreshedAt,
+        refreshFailure: clearRefreshFailure ? null : (refreshFailure ?? this.refreshFailure),
       );
 
   @override
-  List<Object?> get props => [products, orders, producers, feedback];
+  List<Object?> get props => [products, orders, producers, feedback, refreshedAt, refreshFailure];
 }

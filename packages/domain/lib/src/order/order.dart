@@ -21,7 +21,6 @@ final class OrderLine extends Equatable{
   int get total => unitPrice.dinars*quantity.value;
 
   @override
-  // TODO: implement props
   List<Object?> get props => [productId,productName,unitPrice,quantity];
 
 }
@@ -63,7 +62,6 @@ final class Order extends Equatable{
   );
 
   @override
-  // TODO: implement props
   List<Object?> get props => [
     id,
     buyerId,

@@ -1,17 +1,26 @@
+import 'dart:async';
+
 import 'package:bloc/bloc.dart';
 import 'package:domain/domain.dart';
 
+import '../repository/shop_feed.dart';
 import '../repository/shop_repository.dart';
 import 'shop_event.dart';
 import 'shop_state.dart';
 
 class ShopBloc extends Bloc<ShopEvent, ShopState> {
+  /// Ekrani dobijaju podatke samo iz [feed]; [repository] služi za upise.
+  /// Bez [feed] podaci žive samo u memoriji ([OnlineShopFeed]).
   ShopBloc({
     required this.repository,
     required this.currentUser,
-    this._clock = DateTime.now,
-  }) : super(const ShopLoading()) {
+    ShopFeed? feed,
+    DateTime Function() clock = DateTime.now,
+  }) : feed = feed ?? OnlineShopFeed(repository: repository, clock: clock),
+       _clock = clock,
+       super(const ShopLoading()) {
     on<LoadShopDataEvent>(_onLoad);
+    on<ShopSnapshotArrived>(_onSnapshotArrived);
     on<CreateOrderEvent>(_onCreateOrder);
     on<CancelOrderEvent>(_onCancelOrder);
     on<ChangeOrderStatusEvent>(_onChangeOrderStatus);
@@ -19,27 +28,82 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     on<AddProductEvent>(_onAddProduct);
   }
 
+  static const loadFailedMessage = 'Došlo je do greške pri učitavanju podataka.';
+
   final ShopRepository repository;
+  final ShopFeed feed;
   final User currentUser;
   final DateTime Function() _clock;
+  StreamSubscription<ShopSnapshot?>? _snapshots;
+
+  Future<void> _onLoad(LoadShopDataEvent event, Emitter<ShopState> emit) async {
+    _snapshots ??= feed.watch().listen((snapshot) => add(ShopSnapshotArrived(snapshot)));
+    if (state is! ShopLoaded) emit(const ShopLoading());
+    await _refresh(emit);
+  }
+
+  /// Ekran se menja samo kada izvor javi nove podatke.
+  void _onSnapshotArrived(ShopSnapshotArrived event, Emitter<ShopState> emit) {
+    final snapshot = event.snapshot;
+    if (snapshot == null) return;
+    final current = state;
+    // Noviji uspešan odgovor servera briše razlog prethodnog neuspeha;
+    // podaci iz izvora koji su stariji od neuspeha ga zadržavaju.
+    final failure = switch (current) {
+      ShopLoaded(:final refreshedAt?) when snapshot.refreshedAt.isAfter(refreshedAt) => null,
+      ShopLoaded(:final refreshFailure) => refreshFailure,
+      ShopError(:final cause) => cause,
+      _ => null,
+    };
+    final visible = snapshot.products.where((p) => p.published).toList();
+    if (visible.isEmpty && snapshot.orders.isEmpty) {
+      emit(const ShopEmpty());
+      return;
+    }
+    emit(_loadedFrom(snapshot, refreshFailure: failure));
+  }
+
+  /// Pita server preko izvora. Kada ne uspe, poslednji podaci ostaju, uz razlog.
+  Future<void> _refresh(Emitter<ShopState> emit) async {
+    try {
+      await feed.refresh();
+      final current = state;
+      if (current is ShopLoaded && current.refreshFailure != null) {
+        emit(current.copyWith(clearRefreshFailure: true));
+      }
+    } catch (cause) {
+      final current = state;
+      switch (current) {
+        case ShopLoaded():
+          emit(current.copyWith(refreshFailure: cause));
+        case ShopEmpty():
+          break;
+        case ShopLoading() || ShopError():
+          emit(ShopError(loadFailedMessage, cause: cause));
+      }
+    }
+  }
+
+  ShopLoaded _loadedFrom(ShopSnapshot snapshot, {ShopFeedback? feedback, Object? refreshFailure}) => ShopLoaded(
+    products: snapshot.products.where((p) => p.published).toList(),
+    orders: snapshot.orders,
+    producers: {for (final u in snapshot.producers) u.id: u},
+    feedback: feedback,
+    refreshedAt: snapshot.refreshedAt,
+    refreshFailure: refreshFailure,
+  );
 
   /// Server je odbio akciju pravilom jer je klijent radio nad zastarelim
   /// podacima. Korisnik vidi razlog (ista poruka kao kada pravilo proveri
-  /// klijent), a ekran se ponovo učita sa podacima po kojima je server odlučio.
+  /// klijent), a izvor se osveži podacima po kojima je server odlučio.
   Future<void> _reloadAfter(ShopFeedback feedback, Emitter<ShopState> emit) async {
     final latest = state;
     if (latest is! ShopLoaded) return;
     try {
-      final products = await repository.loadProducts();
-      final orders = await repository.loadOrders();
-      emit(latest.copyWith(
-        products: products.where((p) => p.published).toList(),
-        orders: orders,
-        feedback: feedback,
-      ));
-    } catch (_) {
-      // Ponovno učitavanje nije uspelo, ali razlog odbijanja i dalje važi.
-      emit(latest.copyWith(feedback: feedback));
+      emit(_loadedFrom(await feed.refresh(), feedback: feedback));
+    } catch (cause) {
+      // Osvežavanje nije uspelo, ali razlog odbijanja i dalje važi.
+      emit(latest.copyWith(feedback: feedback, refreshFailure: cause));
     }
   }
 
@@ -83,6 +147,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
         final latest = state;
         if (latest is! ShopLoaded) return;
         emit(latest.copyWith(products: [saved, ...latest.products], feedback: ProductAdded(saved)));
+        await _refresh(emit);
     }
   }
 
@@ -112,12 +177,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
           emit(current.copyWith(feedback: const ActionFailed()));
           return;
         }
-        final latest = state;
-        if (latest is! ShopLoaded) return;
-        emit(latest.copyWith(
-          orders: [for (final item in latest.orders) item.id == saved.id ? saved : item],
-          feedback: OrderStatusChanged(saved),
-        ));
+        await _orderSaved(saved, OrderStatusChanged(saved), emit);
     }
   }
 
@@ -149,90 +209,50 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
       products: latest.products.where((item) => item.id != event.productId).toList(),
       feedback: ProductDeleted(event.productId),
     ));
+    await _refresh(emit);
   }
 
+  Future<void> _onCreateOrder(CreateOrderEvent event, Emitter<ShopState> emit) async {
+    final current = state;
+    if (current is! ShopLoaded) return;
+    emit(current.copyWith());
 
-Future<void> _onLoad(
-    LoadShopDataEvent event,
-    Emitter<ShopState>emit,
-    )async {
-  emit(const ShopLoading());
-  try {
-    final products = await repository.loadProducts();
-    final orders = await repository.loadOrders();
-    final producers = await repository.loadProducers();
-
-    final visible = products.where((p) => p.published).toList();
-    if (visible.isEmpty && orders.isEmpty) {
-      emit(const ShopEmpty());
-      return;
-    }
-    emit(
-      ShopLoaded(
-        products: visible,
-        orders: orders,
-        producers: {for (final u in producers) u.id: u},
-      ),
+    final now = _clock();
+    final result = placeOrder(
+      id: OrderId('o-${now.microsecondsSinceEpoch}'),
+      buyer: currentUser,
+      request: [
+        OrderRequestLine(productId: event.productId, quantity: event.quantity),
+      ],
+      catalog: current.products,
+      existingOrders: current.orders,
+      method: event.method,
+      address: event.address,
+      now: now,
     );
-  } catch (_) {
-    emit(const ShopError('Došlo je do greške pri učitavanju podataka.'));
+
+    switch (result) {
+      case Failure(:final error):
+        emit(current.copyWith(feedback: RuleViolated(error)));
+      case Success(:final value):
+        final Order saved;
+        try {
+          saved = await repository.saveOrder(value);
+        } on ActionRejected catch (rejection) {
+          await _reloadAfter(RuleViolated(rejection.error), emit);
+          return;
+        } on ActionRefused catch (refusal) {
+          await _reloadAfter(RefusedByServer(refusal.code), emit);
+          return;
+        } catch (_) {
+          emit(current.copyWith(feedback: const ActionFailed()));
+          return;
+        }
+        await _orderSaved(saved, OrderPlaced(saved), emit);
+    }
   }
-}
 
- Future<void>_onCreateOrder(
-     CreateOrderEvent event,
-     Emitter<ShopState>emit,
-     )async {
-  final current=state;
-  if(current is! ShopLoaded) return;
-  emit(current.copyWith());
-
-  final now=_clock();
-  final result=placeOrder(
-    id:OrderId('o-${now.microsecondsSinceEpoch}'),
-    buyer:currentUser,
-    request: [
-      OrderRequestLine(productId: event.productId, quantity: event.quantity),
-    ],
-    catalog: current.products,
-    existingOrders: current.orders,
-    method: event.method,
-    address: event.address,
-    now: now,
-  );
-
-  switch (result) {
-    case Failure(:final error):
-      emit(current.copyWith(feedback: RuleViolated(error)));
-    case Success(:final value):
-      final Order saved;
-      try {
-        saved = await repository.saveOrder(value);
-      } on ActionRejected catch (rejection) {
-        await _reloadAfter(RuleViolated(rejection.error), emit);
-        return;
-      } on ActionRefused catch (refusal) {
-        await _reloadAfter(RefusedByServer(refusal.code), emit);
-        return;
-      } catch (_) {
-        emit(current.copyWith(feedback: const ActionFailed()));
-        return;
-      }
-      final latest = state;
-      if (latest is! ShopLoaded) return;
-      emit(
-        latest.copyWith(
-          orders: [saved, ...latest.orders],
-          feedback: OrderPlaced(saved),
-        ),
-      );
-  }
- }
-
-  Future<void> _onCancelOrder(
-      CancelOrderEvent event,
-      Emitter<ShopState> emit,
-      ) async {
+  Future<void> _onCancelOrder(CancelOrderEvent event, Emitter<ShopState> emit) async {
     final current = state;
     if (current is! ShopLoaded) return;
     emit(current.copyWith());
@@ -262,14 +282,27 @@ Future<void> _onLoad(
           emit(current.copyWith(feedback: const ActionFailed()));
           return;
         }
-        final latest = state;
-        if (latest is! ShopLoaded) return;
-        emit(
-          latest.copyWith(
-            orders: [for (final o in latest.orders) o.id == saved.id ? saved : o],
-            feedback: OrderCancelled(saved),
-          ),
-        );
+        await _orderSaved(saved, OrderCancelled(saved), emit);
     }
+  }
+
+  /// Poruka o uspehu ide odmah, a porudžbina kakvu je server vratio upisuje
+  /// se u izvor, odakle je dobijaju svi ekrani koji ga prate.
+  Future<void> _orderSaved(Order saved, ShopFeedback feedback, Emitter<ShopState> emit) async {
+    final latest = state;
+    if (latest is ShopLoaded) {
+      final known = latest.orders.any((o) => o.id == saved.id);
+      emit(latest.copyWith(
+        orders: known ? [for (final o in latest.orders) o.id == saved.id ? saved : o] : [saved, ...latest.orders],
+        feedback: feedback,
+      ));
+    }
+    await feed.keepOrder(saved);
+  }
+
+  @override
+  Future<void> close() async {
+    await _snapshots?.cancel();
+    return super.close();
   }
 }
