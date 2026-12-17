@@ -112,6 +112,20 @@ void main() {
       expect('$noNetwork $serverDown', isNot(contains('500')));
       expect('$noNetwork $serverDown', isNot(contains('Connection')));
     });
+
+    test('porudžbina bez mreže ne prolazi, a kupac saznaje da je potrebna veza', () async {
+      final server = SwitchableServer(orders: const []);
+      final bloc = ShopBloc(repository: server, currentUser: buyer)..add(const LoadShopDataEvent());
+      await loadedWhere(bloc, (s) => s.products.isNotEmpty);
+
+      server.reachable = false;
+      bloc.add(const CreateOrderEvent(productId: ProductId('p1'), quantity: 1));
+      final state = await loadedWhere(bloc, (s) => s.feedback != null);
+
+      expect(errorMessageOf(state.feedback!), startsWith('Za ovu radnju je potrebna veza sa serverom.'));
+      expect(state.orders, isEmpty);
+      await bloc.close();
+    });
   });
 
   group('OnlineShopFeed', () {

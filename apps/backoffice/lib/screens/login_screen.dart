@@ -49,6 +49,7 @@ class _LoginFormState extends State<_LoginForm> {
     LoginFailed() => 'Server nije dostupan. Proverite vezu i pokušajte ponovo.',
     _ => switch (widget.reason) {
       SignOutReason.expired => 'Prijava je istekla. Prijavite se ponovo.',
+      SignOutReason.loggedOutOffline => 'Odjavljeni ste. Server nije bio dostupan, pa prijava na njemu ističe sama.',
       SignOutReason.roleNotAllowed => widget.roleNotAllowedMessage,
       SignOutReason.unreachable => 'Server nije dostupan. Proverite vezu i pokušajte ponovo.',
       SignOutReason.loggedOut || null => null,

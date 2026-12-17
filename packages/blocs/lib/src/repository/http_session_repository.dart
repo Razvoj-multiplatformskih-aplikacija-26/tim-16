@@ -38,12 +38,15 @@ final class HttpSessionRepository implements SessionRepository {
     }
   }
 
+  /// Odjava na uređaju važi i kada server nije dostupan: token se briše u
+  /// svakom slučaju, a [RepositoryUnavailable] se prosleđuje da bi aplikacija
+  /// rekla korisniku da server za odjavu nije saznao.
   @override
   Future<void> logOut() async {
     try {
       await _api.delete(ApiPaths.currentSession);
-    } on Exception {
-      // Odjava na uređaju važi i kada server nije dostupan.
+    } on SessionEnded {
+      // Prijava je na serveru već istekla; nema šta da se poništi.
     } finally {
       await _api.tokens.clear();
     }

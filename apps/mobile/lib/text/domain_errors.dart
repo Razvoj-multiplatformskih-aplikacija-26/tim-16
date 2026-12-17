@@ -1,2 +1,8 @@
 export 'package:blocs/blocs.dart'
-    show DomainErrorMessage, actionFailedMessage, errorMessageOf, refreshFailureMessage, refusedByServerMessage;
+    show
+        DomainErrorMessage,
+        actionFailedMessage,
+        actionFailedMessageOf,
+        errorMessageOf,
+        refreshFailureMessage,
+        refusedByServerMessage;

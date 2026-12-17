@@ -65,10 +65,13 @@ final class RefusedByServer extends ShopFeedback {
 
 /// Pravila su prošla, ali repozitorijum nije uspeo da sačuva (mreža...).
 final class ActionFailed extends ShopFeedback {
-  const ActionFailed();
+  const ActionFailed({this.cause});
+
+  /// Zašto akcija nije stigla do servera (npr. [RepositoryUnavailable]).
+  final Object? cause;
 
   @override
-  List<Object?> get props => [];
+  List<Object?> get props => [cause];
 }
 
 sealed class ShopState extends Equatable {

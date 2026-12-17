@@ -1,6 +1,8 @@
 part of 'session_bloc.dart';
 
-enum SignOutReason { loggedOut, expired, unreachable, roleNotAllowed }
+/// [loggedOutOffline]: korisnik se odjavio dok server nije bio dostupan;
+/// podaci prijave su obrisani sa uređaja, a prijava na serveru ističe sama.
+enum SignOutReason { loggedOut, loggedOutOffline, expired, unreachable, roleNotAllowed }
 
 sealed class SessionState extends Equatable {
   const SessionState();

@@ -242,6 +242,22 @@ void main() {
   });
 
   group('prijava', () {
+    test('odjava bez mreže briše token na uređaju i javlja da server nije dostupan', () async {
+      final tokens = MemoryTokenStore();
+      await tokens.write('abc');
+      final sessions = HttpSessionRepository(
+        ApiClient(
+          baseUrl: base,
+          tokens: tokens,
+          keepsSessionInCookie: false,
+          httpClient: MockClient((request) async => throw http.ClientException('Connection refused', request.url)),
+        ),
+      );
+
+      await expectLater(sessions.logOut(), throwsA(isA<RepositoryUnavailable>()));
+      expect(await tokens.read(), isNull);
+    });
+
     test('repozitorijum šalje token iz TokenStore-a, a ne id korisnika', () async {
       final tokens = MemoryTokenStore();
       await tokens.write('abc');

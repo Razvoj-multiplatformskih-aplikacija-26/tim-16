@@ -156,8 +156,8 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
         } on ActionRefused catch (refusal) {
           await _reloadAfter(RefusedByServer(refusal.code), emit);
           return;
-        } catch (_) {
-          emit(current.copyWith(feedback: const ActionFailed()));
+        } catch (cause) {
+          emit(current.copyWith(feedback: ActionFailed(cause: cause)));
           return;
         }
         final latest = state;
@@ -189,8 +189,8 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
         } on ActionRefused catch (refusal) {
           await _reloadAfter(RefusedByServer(refusal.code), emit);
           return;
-        } catch (_) {
-          emit(current.copyWith(feedback: const ActionFailed()));
+        } catch (cause) {
+          emit(current.copyWith(feedback: ActionFailed(cause: cause)));
           return;
         }
         await _orderSaved(saved, OrderStatusChanged(saved), emit);
@@ -215,8 +215,8 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     } on ActionRefused catch (refusal) {
       await _reloadAfter(RefusedByServer(refusal.code), emit);
       return;
-    } catch (_) {
-      emit(current.copyWith(feedback: const ActionFailed()));
+    } catch (cause) {
+      emit(current.copyWith(feedback: ActionFailed(cause: cause)));
       return;
     }
     final latest = state;
@@ -260,8 +260,8 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
         } on ActionRefused catch (refusal) {
           await _reloadAfter(RefusedByServer(refusal.code), emit);
           return;
-        } catch (_) {
-          emit(current.copyWith(feedback: const ActionFailed()));
+        } catch (cause) {
+          emit(current.copyWith(feedback: ActionFailed(cause: cause)));
           return;
         }
         await _orderSaved(saved, OrderPlaced(saved), emit);
@@ -294,8 +294,8 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
         } on ActionRefused catch (refusal) {
           await _reloadAfter(RefusedByServer(refusal.code), emit);
           return;
-        } catch (_) {
-          emit(current.copyWith(feedback: const ActionFailed()));
+        } catch (cause) {
+          emit(current.copyWith(feedback: ActionFailed(cause: cause)));
           return;
         }
         await _orderSaved(saved, OrderCancelled(saved), emit);

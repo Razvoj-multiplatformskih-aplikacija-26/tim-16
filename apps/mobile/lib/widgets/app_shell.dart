@@ -23,7 +23,7 @@ class AppShell extends StatelessWidget {
       ProductAdded() => 'Proizvod je dodat u ponudu.',
       RuleViolated(:final error) => error.message,
       RefusedByServer() => refusedByServerMessage,
-      ActionFailed() => actionFailedMessage,
+      final ActionFailed failure => actionFailedMessageOf(failure),
     };
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()

@@ -60,4 +60,22 @@ void main() {
     act: (bloc) => bloc.add(const SessionLogOutRequested()),
     expect: () => [const SignedOut(reason: SignOutReason.loggedOut)],
   );
+
+  blocTest<SessionBloc, SessionState>(
+    'odjava bez mreže ipak odjavljuje, uz razlog koji korisnik vidi',
+    build: () => SessionBloc(sessions: OfflineSessions(buyer), admits: canUseMobileApp),
+    seed: () => const SignedIn(buyer),
+    act: (bloc) => bloc.add(const SessionLogOutRequested()),
+    expect: () => [const SignedOut(reason: SignOutReason.loggedOutOffline)],
+  );
+}
+
+final class OfflineSessions extends FakeSessions {
+  OfflineSessions([super.saved]);
+
+  @override
+  Future<void> logOut() async {
+    loggedOut = true;
+    throw const RepositoryUnavailable('Nema veze sa serverom.');
+  }
 }

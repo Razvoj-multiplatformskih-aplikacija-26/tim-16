@@ -5,6 +5,7 @@ import 'package:domain/domain.dart';
 import 'package:equatable/equatable.dart';
 
 import '../repository/session_repository.dart';
+import '../repository/shop_repository.dart';
 
 part 'session_event.dart';
 part 'session_state.dart';
@@ -45,8 +46,17 @@ final class SessionBloc extends Bloc<SessionEvent, SessionState> {
     emit(const SignedOut(reason: SignOutReason.roleNotAllowed));
   }
 
+  /// Odjava uvek uspeva na uređaju (podaci prijave se brišu); kada server nije
+  /// dostupan, korisnik to saznaje kroz [SignOutReason.loggedOutOffline].
   Future<void> _onLogOutRequested(SessionLogOutRequested event, Emitter<SessionState> emit) async {
-    await _logOutQuietly();
+    try {
+      await sessions.logOut();
+    } on RepositoryUnavailable {
+      emit(const SignedOut(reason: SignOutReason.loggedOutOffline));
+      return;
+    } on Exception catch (cause, stackTrace) {
+      addError(cause, stackTrace);
+    }
     emit(const SignedOut(reason: SignOutReason.loggedOut));
   }
 

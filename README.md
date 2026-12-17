@@ -137,9 +137,107 @@ i ponovo pokreni server. Server tada odbija stavku veću od 1 kodom koji
 aplikacija ne poznaje; aplikacija ne pada i pokazuje opštu poruku bez tehničkog
 teksta, a podaci se osveže.
 
+## Rad bez mreže (KT3)
+
+### Koji klijent radi bez mreže i zašto
+
+Bez mreže radi **mobilna aplikacija kupca** (Android).
+
+**Čiji posao staje bez mreže i koliko dugo.** Kupac Svežka poručuje od lokalnih
+proizvođača, pa porudžbinu najčešće preuzima tamo gde se proizvodi: na gazdinstvu,
+pčelinjaku ili tezgi na pijaci, ili čeka dostavu na adresi van grada. Upravo na tim
+mestima signal je slab ili ga nema, i to traje koliko i sam odlazak po robu:
+od pola sata do nekoliko sati, a na putu do sela i ceo dan. Bez podataka kupac
+na licu mesta ne zna šta je poručio, koliko treba da plati ni u kom je stanju
+porudžbina.
+
+**Šta kupac tada mora da vidi i uradi.** Mora da otvori svoje porudžbine i detalj
+porudžbine: stavke, količine, ukupnu cenu, način preuzimanja i adresu, proizvođača
+i poslednje poznato stanje („Prihvaćena“, „Poslata“…). Na tome se zasniva primopredaja
+i plaćanje pri preuzimanju. Uz to mora jasno da vidi da su podaci od pre
+(npr. „Van mreže · prikazani su podaci od danas u 08:10“), jer je proizvođač
+u međuvremenu možda promenio stanje porudžbine.
+
+**Koliko uređaja menja iste podatke.** Porudžbinu menjaju dve strane: kupac sa
+svog telefona (otkazivanje) i proizvođač iz backoffice-a (prihvatanje, priprema,
+slanje, isporuka, otkazivanje). Zalihu proizvoda menjaju svi kupci istovremeno,
+kroz server.
+
+**Zašto nije izabran backoffice.** Proizvođač u backoffice-u odlučuje o porudžbinama
+nad zalihom, a zalihu dele svi kupci. Prihvatanje porudžbine bez mreže bi se oslanjalo
+na zastarelu zalihu, a o poslednjem komadu po našem pravilu odlučuje samo server
+(odeljak „Pravila“ gore). Rad proizvođača zato ima smisla samo uz vezu sa serverom.
+Kupcu se bez mreže ne menja ništa što deli sa drugima, a potrebni su mu
+samo njegovi podaci.
+
+Da je izabran backoffice, lokalna baza i `LocalFirstShopFeed` bi prešli iz
+`apps/mobile/lib/data` u `apps/backoffice/lib/data` (samo za desktop, kao uslovni
+import pored veb verzije). `SessionGate` u backoffice-u bi dao `ShopBloc`-u taj izvor,
+a mobilna bi se vratila na `OnlineShopFeed`. Zajednički paket (`ShopFeed`, `ShopBloc`)
+se ne bi menjao.
+
+### Ekrani
+
+| Ekran | Bez mreže | Izvor podataka |
+|---|---|---|
+| Moje porudžbine | da | lokalna baza |
+| Detalj porudžbine | da | lokalna baza |
+| Ponuda i detalj proizvoda | da, samo za čitanje | lokalna baza (cene i zalihe od poslednjeg osvežavanja) |
+| Nova porudžbina | **ne, namerno** | server: cenu i zalihu proverava server u trenutku potvrde |
+| Prijava | ne | server; posle prijave aplikacija se otvara i bez mreže |
+| Backoffice (Windows i pregledač) | ne | server |
+
+Ekrani čitaju samo iz lokalne baze, kroz tok (`ShopFeed.watch`). Odgovor servera se
+upisuje u bazu (`LocalFirstShopFeed.refresh`, `keepOrder` posle akcije), a ekran promenu
+dobija iz toka. Traka iznad donje navigacije stalno pokazuje stanje veze („Na mreži“,
+„Van mreže“, „Server ne radi“) i vreme poslednjeg uspešnog osvežavanja. Kada osvežavanje
+ne uspe, podaci ostaju na ekranu uz razlog i dugme „Pokušaj ponovo“. Aplikacija sama
+pita server na svakih 30 sekundi i pri povlačenju liste porudžbina nadole.
+
+### Šta se čuva na telefonu
+
+SQLite baza (paket `drift`, [`apps/mobile/lib/data/local`](apps/mobile/lib/data/local))
+čuva tačno ono što je server poslednji put poslao, u obliku ugovora (JSON iz
+`packages/contract`):
+
+- sve porudžbine prijavljenog kupca (server šalje samo njegove);
+- celu javnu ponudu i proizvođače (ponuda je mala, pa se ne bira deo unapred);
+- vreme poslednjeg uspešnog osvežavanja;
+- prijavljenog kupca (id, ime, uloga), da bi se aplikacija bez mreže otvorila sa njim.
+
+Lozinka se ne čuva. Token prijave je u bezbednom skladištu platforme (Android Keystore).
+Podaci važe dok traje prijava: na serveru je to `SESSION_TTL_MINUTES` (podrazumevano 8 sati).
+
+### Šta se briše i kada
+
+| Događaj | Šta se dešava na telefonu |
+|---|---|
+| Odjava uz mrežu | brišu se token i cela lokalna baza |
+| Odjava bez mreže | isto se briše sve, a ekran za prijavu kaže: „Odjavljeni ste bez veze sa serverom. Porudžbine i ponuda su obrisane sa ovog telefona, a prijava na serveru ističe sama.“ |
+| Prijava istekla (server vrati 401 pri sledećoj vezi) | brišu se token i cela baza; poruka „Prijava je istekla…“ |
+| Prijava drugog kupca na istom telefonu | baza se prvo isprazni, pa drugi kupac vidi samo svoje porudžbine |
+| Odgovor servera stigne posle odjave | ne upisuje se |
+
+### Kako se proverava rad bez mreže
+
+1. `docker compose up --build`, pa u `apps/mobile`: `flutter run --dart-define=SERVER_URL=http://10.0.2.2:8080` (Android emulator).
+2. Prijava kao `kupac1` / `svezko-demo`; traka pokazuje „Na mreži · osveženo danas u …“.
+3. **Prekid veze:** avionski režim na emulatoru ili `docker compose stop server`. U roku od 30 s
+   (ili odmah, povlačenjem liste nadole) traka pokazuje „Van mreže“ ili „Server ne radi“,
+   a porudžbine i detalj porudžbine ostaju na ekranu.
+4. **Gašenje i pokretanje bez mreže:** ugasi aplikaciju i pokreni je ponovo. Otvara se sa
+   prijavljenim kupcem i poslednjim podacima.
+5. **Povratak veze:** isključi avionski režim ili `docker compose start server`, pa „Pokušaj ponovo“.
+6. **Odjava bez mreže i drugi korisnik:** bez mreže odjava sa ekrana Profil prikazuje poruku iz
+   tabele gore. Uz mrežu se prijavi `kupac2`, koji vidi samo svoje porudžbine.
+
+Testovi: `flutter test` u `apps/mobile` (lokalna baza, prijava bez mreže, odjava, traka) i
+`dart test` u `packages/blocs`.
+
 ## Stanje projekta
 
 Projekat predstavlja platformu za prodaju lokalnih poljoprivrednih i domaćih proizvoda. Detaljan opis domena, implementacija funkcionalnosti i prateća dokumentacija razvijaju se tokom semestra.
+
 ## Pokretanje iz čistog klona
 
     cp .env.example .env

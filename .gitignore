@@ -56,3 +56,5 @@ app.*.map.json
 
 # Lokalna podešavanja i tajne (kopija .env.example)
 .env
+.env.*
+!.env.example

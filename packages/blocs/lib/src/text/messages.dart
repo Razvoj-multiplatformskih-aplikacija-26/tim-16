@@ -45,10 +45,19 @@ String refreshFailureMessage(Object cause) => switch (cause) {
   _ => 'Podaci nisu osveženi. Pokušajte ponovo.',
 };
 
+/// Akcija nije stigla do servera. Bez veze se ne poručuje: cenu i zalihu
+/// u trenutku potvrde proverava server.
+String actionFailedMessageOf(ActionFailed failure) => switch (failure.cause) {
+  RepositoryUnavailable(serverFault: false) =>
+    'Za ovu radnju je potrebna veza sa serverom. Proverite internet i pokušajte ponovo.',
+  RepositoryUnavailable(serverFault: true) => 'Server trenutno ne radi, radnja nije izvršena. Pokušajte malo kasnije.',
+  _ => actionFailedMessage,
+};
+
 String? errorMessageOf(ShopFeedback feedback) => switch (feedback) {
   RuleViolated(:final error) => error.message,
   RefusedByServer() => refusedByServerMessage,
-  ActionFailed() => actionFailedMessage,
+  final ActionFailed failure => actionFailedMessageOf(failure),
   OrderPlaced() || OrderCancelled() || OrderStatusChanged() || ProductDeleted() || ProductAdded() => null,
 };
 
