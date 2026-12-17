@@ -1,0 +1,234 @@
+import 'dart:async';
+
+import 'package:blocs/blocs.dart';
+import 'package:domain/domain.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:svezko_app/data/local/local_database.dart';
+import 'package:svezko_app/data/local_first_sessions.dart';
+import 'package:svezko_app/data/local_first_shop.dart';
+
+const kupac1 = User(id: UserId('kupac1'), fullName: 'Ana Kupac', role: UserRole.buyer);
+const kupac2 = User(id: UserId('kupac2'), fullName: 'Boris Kupac', role: UserRole.buyer);
+const proizvodjac = User(id: UserId('proizvodjac1'), fullName: 'Gazdinstvo Petrović', role: UserRole.producer);
+
+Product honey() => createProduct(
+  id: const ProductId('p1'),
+  actor: proizvodjac,
+  name: 'Bagremov med',
+  description: 'Sa Fruške gore',
+  category: ProductCategory.honey,
+  unit: ProductUnit.jar,
+  priceDinars: 900,
+  stockUnits: 10,
+).valueOrNull!;
+
+Order orderOf(String id, OrderStatus status, {User buyer = kupac1}) => Order(
+  id: OrderId(id),
+  buyerId: buyer.id,
+  producerId: proizvodjac.id,
+  lines: [
+    OrderLine(
+      productId: const ProductId('p1'),
+      productName: 'Bagremov med',
+      unitPrice: Price.parse(900).valueOrNull!,
+      quantity: Quantity.parse(2, available: 10).valueOrNull!,
+    ),
+  ],
+  status: status,
+  createdAt: DateTime.utc(2026, 12, 15, 9),
+  method: DeliveryMethod.delivery,
+  address: DeliveryAddress.parse('Bulevar oslobođenja 1, Novi Sad').valueOrNull,
+);
+
+/// Server prodavnice koji se može "isključiti" (avionski režim).
+final class FakeShopServer implements ShopRepository {
+  FakeShopServer(this.orders);
+
+  List<Order> orders;
+  var reachable = true;
+
+  Future<T> _answer<T>(T value) async {
+    if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
+    return value;
+  }
+
+  @override
+  Future<List<Product>> loadProducts() => _answer([honey()]);
+
+  @override
+  Future<List<Order>> loadOrders() => _answer(orders);
+
+  @override
+  Future<List<User>> loadProducers() => _answer(const [proizvodjac]);
+
+  @override
+  Future<Order> saveOrder(Order order) => _answer(order);
+}
+
+final class FakeServerSessions implements SessionRepository {
+  User signedIn = kupac1;
+  var reachable = true;
+  var valid = true;
+  final _expirations = StreamController<void>.broadcast();
+
+  void expire() => _expirations.add(null);
+
+  @override
+  Future<User?> logIn({required String username, required String password}) async {
+    if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
+    return signedIn;
+  }
+
+  @override
+  Future<User?> current() async {
+    if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
+    return valid ? signedIn : null;
+  }
+
+  @override
+  Future<void> logOut() async {
+    if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
+  }
+
+  @override
+  Stream<void> get expirations => _expirations.stream;
+}
+
+void main() {
+  late LocalDatabase database;
+  late FakeShopServer server;
+  late FakeServerSessions sessionServer;
+  late LocalFirstSessions sessions;
+  late LocalFirstShopFeed feed;
+  var now = DateTime.utc(2026, 12, 17, 10);
+
+  setUp(() async {
+    now = DateTime.utc(2026, 12, 17, 10);
+    database = LocalDatabase(NativeDatabase.memory());
+    server = FakeShopServer([orderOf('o1', const Pending())]);
+    sessionServer = FakeServerSessions();
+    sessions = LocalFirstSessions(remote: sessionServer, database: database);
+    feed = LocalFirstShopFeed(server: server, database: database, clock: () => now);
+    await sessions.logIn(username: 'kupac1', password: 'svezko-demo');
+  });
+  tearDown(() => database.close());
+
+  Future<bool> nothingLeftOnThePhone() async =>
+      (await database.select(database.storedProducts).get()).isEmpty &&
+      (await database.select(database.storedOrders).get()).isEmpty &&
+      (await database.select(database.storedProducers).get()).isEmpty &&
+      (await database.select(database.shopRefreshes).get()).isEmpty &&
+      (await database.select(database.signedInUsers).get()).isEmpty;
+
+  test('pre prvog osvežavanja baza nema podataka za ekran', () async {
+    expect(await feed.watch().first, isNull);
+  });
+
+  test('odgovor servera se upisuje u bazu, a ekran ga dobija iz toka nad bazom', () async {
+    final seen = <ShopSnapshot?>[];
+    final subscription = feed.watch().listen(seen.add);
+    await pumpEventQueue();
+
+    await feed.refresh();
+    await pumpEventQueue();
+
+    expect(seen.first, isNull);
+    final latest = seen.last!;
+    expect(latest.orders.single.id, const OrderId('o1'));
+    expect(latest.orders.single.address?.value, 'Bulevar oslobođenja 1, Novi Sad');
+    expect(latest.products.single.name.value, 'Bagremov med');
+    expect(latest.producers.single.fullName, 'Gazdinstvo Petrović');
+    expect(latest.refreshedAt, DateTime.utc(2026, 12, 17, 10));
+    await subscription.cancel();
+  });
+
+  test('ekran koji se zatvori (odjava) prestaje da prati bazu bez čekanja', () async {
+    final subscription = feed.watch().listen((_) {});
+    await pumpEventQueue();
+
+    await subscription.cancel().timeout(const Duration(seconds: 2));
+  });
+
+  test('bez mreže poslednji podaci ostaju u bazi, sa vremenom poslednjeg uspeha', () async {
+    await feed.refresh();
+    server.reachable = false;
+    now = DateTime.utc(2026, 12, 17, 12);
+
+    await expectLater(feed.refresh(), throwsA(isA<RepositoryUnavailable>()));
+
+    final latest = await feed.watch().first;
+    expect(latest!.orders.single.id, const OrderId('o1'));
+    expect(latest.refreshedAt, DateTime.utc(2026, 12, 17, 10));
+  });
+
+  test('porudžbina koju server vrati posle akcije stiže na ekran kroz bazu', () async {
+    await feed.refresh();
+    final cancelled = feed.watch().firstWhere((s) => s!.orders.single.status is Cancelled);
+
+    await feed.keepOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+
+    expect((await cancelled)!.orders.single.status, const Cancelled(CancelReason.byBuyer));
+  });
+
+  test('aplikacija pokrenuta bez mreže otvara se sa prijavljenim kupcem i poslednjim podacima', () async {
+    await feed.refresh();
+    // Gašenje aplikacije: ostaje samo baza na telefonu.
+    sessionServer.reachable = false;
+    server.reachable = false;
+    final restartedSessions = LocalFirstSessions(remote: sessionServer, database: database);
+    final restartedFeed = LocalFirstShopFeed(server: server, database: database);
+
+    expect(await restartedSessions.current(), kupac1);
+    expect((await restartedFeed.watch().first)!.orders.single.id, const OrderId('o1'));
+  });
+
+  test('odjava bez mreže ipak briše podatke prijave sa telefona', () async {
+    await feed.refresh();
+    sessionServer.reachable = false;
+
+    await expectLater(sessions.logOut(), throwsA(isA<RepositoryUnavailable>()));
+
+    expect(await nothingLeftOnThePhone(), isTrue);
+    expect(await sessions.current(), isNull);
+  });
+
+  test('server kaže da prijava ne važi: podaci prijave se brišu', () async {
+    await feed.refresh();
+    sessionServer.valid = false;
+
+    expect(await sessions.current(), isNull);
+    expect(await nothingLeftOnThePhone(), isTrue);
+  });
+
+  test('istekla prijava briše podatke prijave', () async {
+    await feed.refresh();
+    final cleared = sessions.expirations.first;
+
+    sessionServer.expire();
+    await cleared;
+
+    expect(await nothingLeftOnThePhone(), isTrue);
+  });
+
+  test('drugi kupac na istom telefonu ne vidi porudžbine prethodnog', () async {
+    await feed.refresh();
+    await sessions.logOut();
+
+    sessionServer.signedIn = kupac2;
+    server.orders = [orderOf('o2', const Pending(), buyer: kupac2)];
+    await sessions.logIn(username: 'kupac2', password: 'svezko-demo');
+    await feed.refresh();
+
+    final latest = await feed.watch().first;
+    expect(latest!.orders.map((o) => o.id), [const OrderId('o2')]);
+  });
+
+  test('odgovor koji stigne posle odjave ne ostaje na telefonu', () async {
+    await sessions.logOut();
+
+    await feed.refresh();
+
+    expect(await nothingLeftOnThePhone(), isTrue);
+  });
+}

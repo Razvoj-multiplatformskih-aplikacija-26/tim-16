@@ -7,6 +7,8 @@ import 'screens/login_screen.dart';
 import 'theme/theme.dart';
 
 /// Bez prijave nema prodavnice: ShopBloc se pravi tek sa korisnikom iz prijave.
+/// Bez mreže prijava dolazi iz lokalne baze, pa se aplikacija otvara sa
+/// poslednjim podacima umesto sa ekranom za prijavu.
 class SessionGate extends StatelessWidget {
   const SessionGate({super.key});
 
@@ -16,7 +18,11 @@ class SessionGate extends StatelessWidget {
       SignedIn(:final user) => BlocProvider(
         key: ValueKey(user.id),
         create: (context) =>
-        ShopBloc(repository: context.read<ShopRepository>(), currentUser: user)..add(const LoadShopDataEvent()),
+        ShopBloc(
+          repository: context.read<ShopRepository>(),
+          feed: context.read<ShopFeed>(),
+          currentUser: user,
+        )..add(const LoadShopDataEvent()),
         child: const SvezkoApp(),
       ),
       SignedOut(:final reason) => MaterialApp(

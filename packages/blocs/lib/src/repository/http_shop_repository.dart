@@ -17,8 +17,6 @@ final class HttpShopRepository implements ShopRepository, ProductManagementRepos
 
   int skippedRecords = 0;
 
-  final _knownOrders = <OrderId>{};
-
   static const _maxPages = 1000;
 
   @override
@@ -35,28 +33,21 @@ final class HttpShopRepository implements ShopRepository, ProductManagementRepos
       _allPages(ApiPaths.products, (json) => productFromDto(ProductDto.fromJson(json)));
 
   @override
-  Future<List<Order>> loadOrders() async {
-    final orders = await _allPages(ApiPaths.orders, (json) => orderFromDto(OrderDto.fromJson(json)));
-    _knownOrders
-      ..clear()
-      ..addAll(orders.map((order) => order.id));
-    return orders;
-  }
+  Future<List<Order>> loadOrders() =>
+      _allPages(ApiPaths.orders, (json) => orderFromDto(OrderDto.fromJson(json)));
 
+  /// Šta se šalje zavisi od stanja porudžbine, a ne od toga da li je ovaj
+  /// objekat učitao listu: ekran može da radi nad porudžbinama iz lokalne baze.
+  /// Na čekanju je samo nova porudžbina, jer se u to stanje ne vraća.
   @override
   Future<Order> saveOrder(Order order) async {
     final id = order.id.value;
-    final Object? body;
-    if (!_knownOrders.contains(order.id)) {
-      body = await _post(ApiPaths.orders, placeOrderRequestOf(order).toJson());
-    } else if (order.status is Cancelled) {
-      body = await _post(ApiPaths.orderCancellation(id), const {});
-    } else {
-      body = await _post(ApiPaths.orderStatus(id), changeStatusRequestOf(order.status).toJson());
-    }
-    final saved = orderFromDto(OrderDto.fromJson(asObject(body)));
-    _knownOrders.add(saved.id);
-    return saved;
+    final body = switch (order.status) {
+      Pending() => await _post(ApiPaths.orders, placeOrderRequestOf(order).toJson()),
+      Cancelled() => await _post(ApiPaths.orderCancellation(id), const {}),
+      final status => await _post(ApiPaths.orderStatus(id), changeStatusRequestOf(status).toJson()),
+    };
+    return orderFromDto(OrderDto.fromJson(asObject(body)));
   }
 
   @override
