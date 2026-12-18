@@ -16,7 +16,7 @@ class AppShell extends StatelessWidget {
   void _showFeedback(BuildContext context, ShopFeedback feedback) {
     final message = switch (feedback) {
       OrderPlaced() => 'Porudžbina je poslata proizvođaču.',
-      OrderCancelled() => 'Porudžbina je otkazana.',
+      OrderCancelled() => 'Otkazivanje je zabeleženo i šalje se proizvođaču.',
 
       OrderStatusChanged() => 'Status porudzbine je promenjen.',
       ProductDeleted() => 'Proizvod je obrisan.',

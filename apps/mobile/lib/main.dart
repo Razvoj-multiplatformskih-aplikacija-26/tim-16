@@ -32,9 +32,10 @@ void main() {
         native: const DriftNativeOptions(databaseDirectory: getApplicationSupportDirectory),
       ),
     );
-    shop = HttpShopRepository(api);
+    final server = HttpShopRepository(api);
+    shop = server;
     sessions = LocalFirstSessions(remote: HttpSessionRepository(api), database: database);
-    feed = LocalFirstShopFeed(server: shop, database: database);
+    feed = LocalFirstShopFeed(server: server, sender: server, database: database);
   }
   runApp(
     MultiRepositoryProvider(

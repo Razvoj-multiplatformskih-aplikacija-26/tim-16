@@ -128,6 +128,7 @@ final class ShopLoaded extends ShopState {
     this.feedback,
     this.refreshedAt,
     this.refreshFailure,
+    this.pending=const {},
   });
 
   final List<Product> products;
@@ -142,6 +143,11 @@ final class ShopLoaded extends ShopState {
   @override
   final Object? refreshFailure;
 
+  /// Porudžbine čije otkazivanje čeka slanje; ekran ih označava.
+  final Set<OrderId> pending;
+
+  bool waitsToSend(OrderId id) => pending.contains(id);
+
   String producerName(UserId id) =>
       producers[id]?.fullName ?? 'Nepoznat proizvođač';
 
@@ -154,6 +160,7 @@ final class ShopLoaded extends ShopState {
     DateTime? refreshedAt,
     Object? refreshFailure,
     bool clearRefreshFailure = false,
+    Set<OrderId>? pending,
   }) =>
       ShopLoaded(
         products: products ?? this.products,
@@ -162,8 +169,9 @@ final class ShopLoaded extends ShopState {
         feedback: feedback,
         refreshedAt: refreshedAt ?? this.refreshedAt,
         refreshFailure: clearRefreshFailure ? null : (refreshFailure ?? this.refreshFailure),
+        pending: pending ?? this.pending,
       );
 
   @override
-  List<Object?> get props => [products, orders, producers, feedback, refreshedAt, refreshFailure];
+  List<Object?> get props => [products, orders, producers, feedback, refreshedAt, refreshFailure, pending];
 }

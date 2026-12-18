@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../text/labels.dart';
 import '../widgets/cancel_order_dialog.dart';
 import '../widgets/error_view.dart';
+import '../widgets/pending_badge.dart';
 
 
 class OrderDetailScreen extends StatelessWidget {
@@ -44,6 +45,10 @@ class OrderDetailScreen extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       children: [
         Text(order.status.detail, style: Theme.of(context).textTheme.titleLarge),
+        if (state.waitsToSend(order.id)) ...[
+          const SizedBox(height: 8),
+          const Align(alignment: Alignment.centerLeft, child: PendingBadge()),
+        ],
         const SizedBox(height: 4),
         Text('Napravljena ${formatDateTime(order.createdAt)}'),
         const SizedBox(height: 16),

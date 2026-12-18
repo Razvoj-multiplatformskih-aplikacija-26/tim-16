@@ -30,15 +30,17 @@ final class ApiClient {
 
   Future<http.Response>get(String path,{Map<String, String>? query}) => _send('GET', path, query: query);
 
-  Future<http.Response> post(String path, {JsonMap? body}) => _send('POST', path, body: body);
+  Future<http.Response> post(String path, {JsonMap? body, Map<String, String>? headers}) =>
+      _send('POST', path, body: body, headers: headers);
 
   Future<http.Response> delete(String path) => _send('DELETE', path);
 
-  Future<http.Response> _send(String method, String path, {Map<String, String>? query, JsonMap? body}) async {
+  Future<http.Response> _send(String method, String path, {Map<String, String>? query, JsonMap? body,Map<String, String>? headers,}) async {
     final request = http.Request(
       method,
       baseUrl.replace(path: path, queryParameters: query == null || query.isEmpty ? null : query),
     )..headers['Accept'] = 'application/json';
+    if (headers != null) request.headers.addAll(headers);
     if (!keepsSessionInCookie) {
       if (await tokens.read() case final token?) request.headers['Authorization'] = 'Bearer $token';
     }

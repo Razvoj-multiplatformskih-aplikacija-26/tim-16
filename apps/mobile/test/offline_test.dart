@@ -42,7 +42,7 @@ Order orderOf(String id, OrderStatus status, {User buyer = kupac1}) => Order(
 );
 
 /// Server prodavnice koji se može "isključiti" (avionski režim).
-final class FakeShopServer implements ShopRepository {
+final class FakeShopServer implements ShopRepository,OrderCancellationSender {
   FakeShopServer(this.orders);
 
   List<Order> orders;
@@ -51,6 +51,17 @@ final class FakeShopServer implements ShopRepository {
   Future<T> _answer<T>(T value) async {
     if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
     return value;
+  }
+  /// Ključevi sa kojima je otkazivanje stiglo na server.
+  final keys = <String>[];
+
+  @override
+  Future<Order> sendCancellation(OrderId orderId, {required String idempotencyKey}) async {
+    if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
+    keys.add(idempotencyKey);
+    final cancelled = orderOf(orderId.value, const Cancelled(CancelReason.byBuyer));
+    orders = [for (final order in orders) order.id == orderId ? cancelled : order];
+    return cancelled;
   }
 
   @override
@@ -109,7 +120,7 @@ void main() {
     server = FakeShopServer([orderOf('o1', const Pending())]);
     sessionServer = FakeServerSessions();
     sessions = LocalFirstSessions(remote: sessionServer, database: database);
-    feed = LocalFirstShopFeed(server: server, database: database, clock: () => now);
+    feed = LocalFirstShopFeed(server: server, sender: server, database: database, clock: () => now);
     await sessions.logIn(username: 'kupac1', password: 'svezko-demo');
   });
   tearDown(() => database.close());
@@ -177,7 +188,7 @@ void main() {
     sessionServer.reachable = false;
     server.reachable = false;
     final restartedSessions = LocalFirstSessions(remote: sessionServer, database: database);
-    final restartedFeed = LocalFirstShopFeed(server: server, database: database);
+    final restartedFeed = LocalFirstShopFeed(server: server, sender: server, database: database);
 
     expect(await restartedSessions.current(), kupac1);
     expect((await restartedFeed.watch().first)!.orders.single.id, const OrderId('o1'));
@@ -230,5 +241,38 @@ void main() {
     await feed.refresh();
 
     expect(await nothingLeftOnThePhone(), isTrue);
+  });
+
+  test('otkazivanje bez mreže se upisuje u red i odmah vidi, uz oznaku da čeka slanje', () async {
+    await feed.refresh();
+    server.reachable = false;
+
+    await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+    await pumpEventQueue();
+
+    final latest = await feed.watch().first;
+    expect(latest!.orders.single.status, isA<Cancelled>());
+    expect(latest.pending, {const OrderId('o1')});
+    expect(await database.select(database.outbox).get(), hasLength(1));
+    expect(server.keys, isEmpty);
+  });
+
+  test('posle gašenja aplikacije i povratka mreže otkazivanje stiže na server jednom, sa istim ključem', () async {
+    await feed.refresh();
+    server.reachable = false;
+    await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+    await pumpEventQueue();
+    final key = (await database.select(database.outbox).getSingle()).idempotencyKey;
+
+    // Gašenje aplikacije, pa povratak mreže: novi izvor nad istom bazom.
+    server.reachable = true;
+    final restarted = LocalFirstShopFeed(server: server, sender: server, database: database);
+    await restarted.refresh();
+
+    expect(server.keys, [key]);
+    expect(await database.select(database.outbox).get(), isEmpty);
+    final latest = await restarted.watch().first;
+    expect(latest!.pending, isEmpty);
+    expect(latest.orders.single.status, isA<Cancelled>());
   });
 }

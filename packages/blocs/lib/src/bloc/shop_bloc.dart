@@ -107,6 +107,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     feedback: feedback,
     refreshedAt: snapshot.refreshedAt,
     refreshFailure: refreshFailure,
+    pending: snapshot.pending,
   );
 
   /// Server je odbio akciju pravilom jer je klijent radio nad zastarelim
@@ -285,9 +286,8 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
       case Failure(:final error):
         emit(current.copyWith(feedback: RuleViolated(error)));
       case Success(:final value):
-        final Order saved;
         try {
-          saved = await repository.saveOrder(value);
+          await feed.cancelOrder(value);
         } on ActionRejected catch (rejection) {
           await _reloadAfter(RuleViolated(rejection.error), emit);
           return;
@@ -298,7 +298,13 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
           emit(current.copyWith(feedback: ActionFailed(cause: cause)));
           return;
         }
-        await _orderSaved(saved, OrderCancelled(saved), emit);
+        final latest = state;
+        if (latest is ShopLoaded) {
+          emit(latest.copyWith(
+            orders: [for (final o in latest.orders) o.id == value.id ? value : o],
+            feedback: OrderCancelled(value),
+          ));
+        }
     }
   }
 

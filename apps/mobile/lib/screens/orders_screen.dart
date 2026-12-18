@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../text/labels.dart';
 import '../widgets/cancel_order_dialog.dart';
 import '../widgets/error_view.dart';
+import '../widgets/pending_badge.dart';
 
 
 class OrdersScreen extends StatelessWidget {
@@ -23,7 +24,7 @@ class OrdersScreen extends StatelessWidget {
           ShopEmpty() => const _EmptyOrders(),
           final ShopLoaded loaded => loaded.orders.isEmpty
               ? const _EmptyOrders()
-              : _OrdersList(orders: loaded.orders),
+              : _OrdersList(orders: loaded.orders, pending: loaded.pending),
         },
       ),
     );
@@ -45,9 +46,10 @@ class _EmptyOrders extends StatelessWidget {
 }
 
 class _OrdersList extends StatelessWidget {
-  const _OrdersList({required this.orders});
+  const _OrdersList({required this.orders, required this.pending});
 
   final List<Order> orders;
+  final Set<OrderId> pending;
 
   /// Povuci nadole: osveži sa servera. Indikator nestaje kada stigne odgovor
   /// ili razlog neuspeha, a najkasnije posle isteka vremena zahteva.
@@ -85,13 +87,15 @@ class _OrdersList extends StatelessWidget {
                   '${formatDinars(order.total)} · ${formatDateTime(order.createdAt)}',
             ),
             isThreeLine: true,
-            trailing: canCancel(order.status)
-                ? IconButton(
-              icon: const Icon(Icons.cancel_outlined, color: Colors.red),
-              tooltip: 'Otkaži porudžbinu',
-              onPressed: () => confirmCancelOrder(context, order),
-            )
-                : null,
+              trailing: pending.contains(order.id)
+                  ? const PendingBadge()
+                  : canCancel(order.status)
+                  ? IconButton(
+                icon: const Icon(Icons.cancel_outlined, color: Colors.red),
+                tooltip: 'Otkaži porudžbinu',
+                onPressed: () => confirmCancelOrder(context, order),
+              )
+                  : null,
             onTap: () => context.push('/orders/${order.id.value}'),
           ),
         );

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:blocs/blocs.dart';
 import 'package:contract/contract.dart';
@@ -13,33 +15,50 @@ import 'local/local_database.dart';
 /// [refresh] pita server i upisuje odgovor u bazu; ekran promenu dobija kroz
 /// [watch], tok nad tabelama. Kada server nije dostupan, u bazi ostaju podaci
 /// sa poslednjeg uspešnog osvežavanja, pa i posle gašenja aplikacije.
+///
+/// Otkazivanje ide kroz trajni red (tabela `Outbox`): upisuje se odmah, a na
+/// server stiže kada ima veze, sa ključem koji je dobilo pri upisu u red.
 final class LocalFirstShopFeed implements ShopFeed {
-  LocalFirstShopFeed({required this.server, required this.database, this._clock = DateTime.now});
+  LocalFirstShopFeed({
+    required this.server,
+    required this.sender,
+    required this.database,
+    this._clock = DateTime.now,
+  });
 
   final ShopRepository server;
+  final OrderCancellationSender sender;
   final LocalDatabase database;
   final DateTime Function() _clock;
 
   static const _refreshRow = 1;
+  static final _random = Random.secure();
+
+  /// Slanje koje je u toku; drugo ne počinje dok se ono ne završi.
+  Future<void>? _sending;
 
   /// Upit nad svim tabelama ekrana: drift ga ponovo izvrši posle svake
   /// izmene bilo koje od njih (jednom po transakciji).
   @override
   Stream<ShopSnapshot?> watch() => database
       .customSelect(
-        'SELECT 1',
-        readsFrom: {
-          database.storedProducts,
-          database.storedOrders,
-          database.storedProducers,
-          database.shopRefreshes,
-        },
-      )
+    'SELECT 1',
+    readsFrom: {
+      database.storedProducts,
+      database.storedOrders,
+      database.storedProducers,
+      database.shopRefreshes,
+      database.outbox,
+    },
+  )
       .watch()
       .asyncMap((_) => _read());
 
   @override
   Future<ShopSnapshot> refresh() async {
+    // Prvo red: ono što je kupac uradio bez mreže stiže na server pre nego
+    // što ga pitamo za novo stanje.
+    await send();
     final products = await server.loadProducts();
     final orders = await server.loadOrders();
     final producers = await server.loadProducers();
@@ -47,8 +66,11 @@ final class LocalFirstShopFeed implements ShopFeed {
     await database.transaction(() async {
       // Odgovor koji stigne posle odjave ne sme da ostane na uređaju.
       if (!await _signedIn()) return;
+      // Porudžbina čije otkazivanje još čeka slanje zadržava lokalno stanje,
+      // inače bi kupac video kako se otkazivanje "vratilo".
+      final waiting = await _waitingOrderIds();
       await database.delete(database.storedProducts).go();
-      await database.delete(database.storedOrders).go();
+      await (database.delete(database.storedOrders)..where((row) => row.id.isNotIn(waiting))).go();
       await database.delete(database.storedProducers).go();
       await database.batch((batch) {
         batch
@@ -59,7 +81,10 @@ final class LocalFirstShopFeed implements ShopFeed {
                 contract: jsonEncode(productToDto(product, ownerView: true).toJson()),
               ),
           ])
-          ..insertAll(database.storedOrders, [for (final order in orders) _orderRow(order)])
+          ..insertAll(database.storedOrders, [
+            for (final order in orders)
+              if (!waiting.contains(order.id.value)) _orderRow(order),
+          ])
           ..insertAll(database.storedProducers, [
             for (final producer in producers)
               StoredProducersCompanion.insert(
@@ -72,7 +97,8 @@ final class LocalFirstShopFeed implements ShopFeed {
           .into(database.shopRefreshes)
           .insertOnConflictUpdate(ShopRefreshesCompanion.insert(id: Value(_refreshRow), refreshedAt: refreshedAt));
     });
-    return ShopSnapshot(products: products, orders: orders, producers: producers, refreshedAt: refreshedAt);
+    return await _read() ??
+        ShopSnapshot(products: products, orders: orders, producers: producers, refreshedAt: refreshedAt);
   }
 
   @override
@@ -81,12 +107,67 @@ final class LocalFirstShopFeed implements ShopFeed {
     await database.into(database.storedOrders).insertOnConflictUpdate(_orderRow(order));
   });
 
+  /// Otkazivanje se upisuje u lokalnu porudžbinu i u red u istoj transakciji:
+  /// ili se desi oboje, ili ništa. Ključ nastaje ovde, pri upisu u red.
+  @override
+  Future<void> cancelOrder(Order cancelled) async {
+    await database.transaction(() async {
+      final buyer = await _signedInId();
+      if (buyer == null) return;
+      await database.into(database.storedOrders).insertOnConflictUpdate(_orderRow(cancelled));
+      await database.into(database.outbox).insert(
+        OutboxCompanion.insert(
+          idempotencyKey: _newKey(),
+          buyerId: buyer,
+          orderId: cancelled.id.value,
+          kind: 'cancellation',
+          recordedAt: _clock().toUtc(),
+        ),
+      );
+    });
+    // Slanje počinje bez akcije korisnika; ekran ne čeka na njega.
+    unawaited(send());
+  }
+
+  /// Šalje operacije prijavljenog kupca, redom kojim su napravljene.
+  /// Istovremeno radi samo jedno slanje, da isti ključ ne ode dvaput odjednom.
+  Future<void> send() => _sending ??= _sendAll().whenComplete(() => _sending = null);
+
+  Future<void> _sendAll() async {
+    final buyer = await _signedInId();
+    if (buyer == null) return;
+    final queue = await (database.select(database.outbox)
+      ..where((row) => row.buyerId.equals(buyer) & row.problem.isNull())
+      ..orderBy([(row) => OrderingTerm.asc(row.id)]))
+        .get();
+    for (final operation in queue) {
+      final Order saved;
+      try {
+        saved = await sender.sendCancellation(
+          OrderId(operation.orderId),
+          idempotencyKey: operation.idempotencyKey,
+        );
+      } catch (_) {
+        // Nema veze ili server ne odgovara: operacija ostaje u redu i šalje se
+        // pri sledećem osvežavanju. Odbijanje servera obrađujemo u koraku 4.
+        return;
+      }
+      await database.transaction(() async {
+        await (database.delete(database.outbox)..where((row) => row.id.equals(operation.id))).go();
+        if (await _signedIn()) {
+          await database.into(database.storedOrders).insertOnConflictUpdate(_orderRow(saved));
+        }
+      });
+    }
+  }
+
   Future<ShopSnapshot?> _read() async {
     final refresh = await database.select(database.shopRefreshes).getSingleOrNull();
     if (refresh == null) return null;
     final products = await database.select(database.storedProducts).get();
     final orders = await database.select(database.storedOrders).get();
     final producers = await database.select(database.storedProducers).get();
+    final waiting = await _waitingOrderIds();
     final readOrders = [for (final row in orders) orderFromDto(OrderDto.fromJson(_object(row.contract)))]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return ShopSnapshot(
@@ -94,13 +175,31 @@ final class LocalFirstShopFeed implements ShopFeed {
       orders: readOrders,
       producers: [for (final row in producers) producerFromDto(ProducerDto.fromJson(_object(row.contract)))],
       refreshedAt: refresh.refreshedAt,
+      pending: {for (final id in waiting) OrderId(id)},
     );
+  }
+
+  /// Porudžbine prijavljenog kupca čije otkazivanje čeka slanje.
+  /// Tuđe operacije (drugog kupca na istom telefonu) se ne vide.
+  Future<Set<String>> _waitingOrderIds() async {
+    final buyer = await _signedInId();
+    if (buyer == null) return const {};
+    final rows = await (database.select(database.outbox)
+      ..where((row) => row.buyerId.equals(buyer) & row.problem.isNull()))
+        .get();
+    return {for (final row in rows) row.orderId};
   }
 
   StoredOrdersCompanion _orderRow(Order order) =>
       StoredOrdersCompanion.insert(id: order.id.value, contract: jsonEncode(orderToDto(order).toJson()));
 
-  Future<bool> _signedIn() async => await database.select(database.signedInUsers).getSingleOrNull() != null;
+  Future<String?> _signedInId() async => (await database.select(database.signedInUsers).getSingleOrNull())?.id;
+
+  Future<bool> _signedIn() async => await _signedInId() != null;
+
+  /// 128 nasumičnih bitova kao heks tekst; ponavljanje je praktično nemoguće.
+  static String _newKey() =>
+      [for (var i = 0; i < 16; i++) _random.nextInt(256).toRadixString(16).padLeft(2, '0')].join();
 
   static JsonMap _object(String json) => jsonDecode(json) as JsonMap;
 }

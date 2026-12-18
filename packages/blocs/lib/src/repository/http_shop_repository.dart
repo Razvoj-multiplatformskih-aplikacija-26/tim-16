@@ -7,8 +7,9 @@ import 'package:mapping/mapping.dart';
 
 import 'api_client.dart'; // IZMENA: nov import
 import 'shop_repository.dart';
+import 'order_cancellation_sender.dart';
 
-final class HttpShopRepository implements ShopRepository, ProductManagementRepository {
+final class HttpShopRepository implements ShopRepository, ProductManagementRepository,OrderCancellationSender {
   HttpShopRepository(this._api, {this.pageSize = PageRequest.defaultLimit});
 
   final ApiClient _api;
@@ -48,6 +49,16 @@ final class HttpShopRepository implements ShopRepository, ProductManagementRepos
       final status => await _post(ApiPaths.orderStatus(id), changeStatusRequestOf(status).toJson()),
     };
     return orderFromDto(OrderDto.fromJson(asObject(body)));
+  }
+
+  @override
+  Future<Order> sendCancellation(OrderId orderId, {required String idempotencyKey}) async {
+    final response = await _api.post(
+      ApiPaths.orderCancellation(orderId.value),
+      body: const {},
+      headers: {ApiHeaders.idempotencyKey: idempotencyKey},
+    );
+    return orderFromDto(OrderDto.fromJson(asObject(_bodyOf(response))));
   }
 
   @override
