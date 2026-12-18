@@ -67,7 +67,12 @@ void main() {
 
     server = RelicServer(() => IOAdapter.bind(InternetAddress.loopbackIPv4, port: 0));
     await server.mountAndStart(
-      buildHandler(ShopHandlers(store: ShopStore(database)), testSessions(database), corsOrigins: const [testOrigin]),
+      buildHandler(
+        ShopHandlers(store: ShopStore(database)),
+        testSessions(database),
+        idempotency: IdempotencyKeys(database),
+        corsOrigins: const [testOrigin],
+      ),
     );
     base = Uri.parse('http://localhost:${server.port}');
   });

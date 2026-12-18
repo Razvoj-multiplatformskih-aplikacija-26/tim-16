@@ -56,6 +56,7 @@ void main() {
       buildHandler(
         ShopHandlers(store: ShopStore(database), lineLimit: 3),
         testSessions(database),
+        idempotency: IdempotencyKeys(database),
         corsOrigins: const [testOrigin],
       ),
     );

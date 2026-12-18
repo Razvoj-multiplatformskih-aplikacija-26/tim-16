@@ -52,6 +52,7 @@ abstract final class ErrorCodes {
   static const addressRequired = 'address_required';
   static const insufficientStock = 'insufficient_stock';
 
+
   static const badRequest = 'bad_request';
   static const routeNotFound = 'not_found';
   static const unsupportedMediaType = 'unsupported_media_type';
@@ -60,6 +61,9 @@ abstract final class ErrorCodes {
   static const sessionExpired = 'session_expired';
   static const invalidCredentials = 'invalid_credentials';
   static const serverError = 'server_error';
+
+  static const idempotencyKeyReused = 'idempotency_key_reused';
+  static const idempotencyKeyInUse = 'idempotency_key_in_use';
 
   static const unreadableResponse = 'unreadable_response';
 }

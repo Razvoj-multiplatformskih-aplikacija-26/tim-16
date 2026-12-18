@@ -26,8 +26,14 @@ Future<void> main() async {
     ttl: config.sessionTtl,
     secureCookie: config.secureCookie,
   );
-  await server.mountAndStart(buildHandler(handlers, sessions, corsOrigins: config.corsOrigins));
-
+  await server.mountAndStart(
+    buildHandler(
+      handlers,
+      sessions,
+      idempotency: IdempotencyKeys(database),
+      corsOrigins: config.corsOrigins,
+    ),
+  );
   stdout.writeln('Svežko server na http://${config.host}:${config.port}');
   if (config.lineLimit case final limit?) {
     stdout.writeln('Novo pravilo: najviše $limit po stavci porudžbine');
