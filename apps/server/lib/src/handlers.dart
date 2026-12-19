@@ -134,18 +134,29 @@ final class ShopHandlers {
   Future<Response> changeStatus(Request request) => _signedIn(request, (actor) async {
     final body = ChangeStatusRequest.fromJson(await readObject(request));
     final target = targetStatusOf(body, now: _clock().toUtc());
-    return _changeOrder(request, actor, (order) => changeOrderStatus(order, target, actor: actor));
+    return _changeOrder(request, actor, target, (order) => changeOrderStatus(order, target, actor: actor));
   });
 
   /// Otkazuje kupac ili proizvođač; razlog sledi iz uloge (domen, `cancelOrder`).
   Future<Response> cancel(Request request) => _signedIn(
     request,
-    (actor) => _changeOrder(request, actor, (order) => cancelOrder(order, actor: actor)),
+    (actor) => _changeOrder(
+      request,
+      actor,
+      // Za nameru je važno samo da je otkazivanje; razlog određuje cancelOrder.
+      const Cancelled(CancelReason.byBuyer),
+      (order) => cancelOrder(order, actor: actor),
+    ),
   );
 
+  /// Pravilo sukoba (docs/sinhronizacija.md): važi izmena koja je prva stigla
+  /// na server. Druga se proverava nad već izmenjenom porudžbinom: ista namera
+  /// dobija zatečeno stanje bez novog efekta, a izmena koja više nije
+  /// dozvoljena se odbija, uz stanje zbog kog je odbijena.
   Future<Response> _changeOrder(
     Request request,
     User actor,
+    OrderStatus intended,
     Result<Order> Function(Order order) change,
   ) => store.transaction((store) async {
     final id = OrderId(request.rawPathParameters[#id]!);
@@ -153,7 +164,13 @@ final class ShopHandlers {
     // Tuđa porudžbina se ne razlikuje od nepostojeće: ne otkrivamo da postoji.
     if (order == null || !canViewOrder(actor, order)) return domainProblem(OrderNotFound(id));
     final changed = change(order);
-    if (changed case Failure(:final error)) return domainProblem(error);
+    if (changed case Failure(:final error)) {
+      // Ko nema pravo na izmenu dobija grešku i kada je ishod isti.
+      if (error is! NotAuthorized && sameIntent(order.status, intended)) {
+        return json(200, orderToDto(order).toJson());
+      }
+      return domainProblem(error);
+    }
     final updated = changed.valueOrNull!;
     await store.updateOrderStatus(updated);
     if (updated.status is Cancelled) {

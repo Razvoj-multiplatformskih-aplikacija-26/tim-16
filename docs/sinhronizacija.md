@@ -30,8 +30,9 @@ Odbačeno: vreme uređaja. Imalo bi smisla kada bi pravilo zavisilo od vremena
   (`Idempotent-Replayed: true`). Isti ključ sa drugim zahtevom odbija sa 422.
 - Server pamti ključ **24 sata**. Red šalje pri svakom pokretanju i svakih 30 s,
   pa do servera stigne čim se veza vrati. Ako telefon bude bez mreže duže od
-  24 h, ponovljeno otkazivanje i dalje nema dupli efekat: server ga odbije
-  jer je porudžbina već otkazana.
+  24 h, ponovljeno otkazivanje i dalje nema dupli efekat: porudžbina je već
+  otkazana, pa je to ista namera (odeljak „Pravilo sukoba“) i server vraća
+  zatečeno stanje.
 
 ## Pravilo ponavljanja
 
@@ -46,7 +47,7 @@ jedna, a istovremeno radi samo jedno slanje.
 | Greška servera (5xx) | server pao usred obrade | isto |
 | 409 `idempotency_key_in_use` | prethodni pokušaj sa istim ključem još radi | isto |
 | Prijava istekla (401) | | ostaje u redu i šalje se tek kada se **isti** kupac ponovo prijavi |
-| Server odbije pravilom (422) | proizvođač je u međuvremenu poslao porudžbinu | izlazi iz reda, ne šalje se ponovo; razlog se čuva za kupca; porudžbina se vraća na stanje sa servera |
+| Server odbije pravilom (409 `cancellation_not_allowed`) | proizvođač je u međuvremenu počeo pripremu | izlazi iz reda, ne šalje se ponovo; razlog se čuva za kupca; porudžbina se vraća na stanje sa servera |
 | Server odbije iz drugog razloga (403, 404) | | isto |
 | Uspeh (200) | | izlazi iz reda; upisuje se porudžbina kakvu je vratio server |
 
@@ -59,3 +60,36 @@ za ovoliki saobraćaj, a kupac bi duže čekao.
 **Kada staje:** kada server odgovori, bilo da prihvati ili odbije. Mrežne greške
 se ponavljaju bez ograničenja broja pokušaja, jer je otkazivanje bezbedno
 ponoviti (ključ i pravilo na serveru sprečavaju dupli efekat).
+
+## Pravilo sukoba (stavka 3)
+
+Istu porudžbinu menjaju kupac (otkazivanje, sa jednog ili više telefona) i
+proizvođač (backoffice). Kada se izmene sretnu, odlučuje server:
+
+**Važi izmena koja je prva stigla na server.** Druga se proverava nad već
+izmenjenom porudžbinom, po istim pravilima prelaza kao i svaka druga
+(`packages/domain`, `transitions.dart`). Server zaključa porudžbinu dok je menja,
+pa dve izmene nikada ne prođu jedna preko druge.
+
+| Prvo stiglo na server | Zatim stiže | Ishod |
+|---|---|---|
+| proizvođač prihvatio | kupac otkazuje | **nije sukob**: prihvaćena porudžbina sme da se otkaže, otkazivanje prolazi |
+| proizvođač počeo pripremu, poslao ili isporučio | kupac otkazuje | **sukob**: otkazivanje se odbija (409 `cancellation_not_allowed`), roba je već spremljena |
+| kupac otkazao | proizvođač prihvata ili priprema | **sukob**: izmena proizvođača se odbija (409 `transition_not_allowed`), porudžbina ostaje otkazana |
+| kupac otkazao sa jednog telefona | isti kupac otkazuje sa drugog | **ista namera**: 200 i zatečeno stanje |
+| proizvođač otkazao | kupac otkazuje | **ista namera**: 200, ostaje zabeleženo da je otkazao proizvođač |
+| proizvođač prihvatio u jednom prozoru | prihvata i u drugom | **ista namera**: 200, ostaje prvo vreme prihvatanja |
+
+Ista namera nema drugi efekat: zaliha se vraća samo jednom. Uz odbijanje server
+šalje stanje zbog kog je odbio, pa aplikacija od njega pravi razlog za korisnika.
+Pravo na izmenu se proverava pre namere: kupac ne može da „prihvati“ ni već
+prihvaćenu porudžbinu.
+
+**Odbačeno:**
+
+- *Poslednja izmena važi*: kupac bi, kada mu se vrati signal, otkazao porudžbinu
+  koju je proizvođač već spakovao ili poslao.
+- *Korisnik bira*: izbor bi morao da sačeka da obe strane budu na mreži, a
+  proizvođač za to vreme ne zna da li da priprema robu.
+
+Testovi: `apps/server/test/conflict_test.dart`.

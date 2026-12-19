@@ -50,6 +50,32 @@ void main() {
     });
   });
 
+  group('sameIntent', () {
+    test('isti ishod nije sukob, ni kada ga je zabeležio neko drugi ili u drugo vreme', () {
+      expect(
+        sameIntent(const Cancelled(CancelReason.byProducer), const Cancelled(CancelReason.byBuyer)),
+        isTrue,
+      );
+      expect(
+        sameIntent(Accepted(acceptedAt: _t), Accepted(acceptedAt: _t.add(const Duration(minutes: 5)))),
+        isTrue,
+      );
+    });
+
+    test('različit ishod jeste sukob', () {
+      for (final current in _all) {
+        for (final intended in _all) {
+          if (current.runtimeType == intended.runtimeType) continue;
+          expect(sameIntent(current, intended), isFalse, reason: '$current -> $intended');
+        }
+      }
+    });
+
+    test('na čekanju nije izmena, pa nije ni namera', () {
+      expect(sameIntent(const Pending(), const Pending()), isFalse);
+    });
+  });
+
   group('cancel', () {
     test('može iz Pending', () {
       final r = cancel(const Pending(), reason: CancelReason.byBuyer);

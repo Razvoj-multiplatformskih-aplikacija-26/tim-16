@@ -124,7 +124,7 @@ void main() {
     expect(await stockOf('p7'), before);
   });
 
-  test('proizvođač prihvata istu porudžbinu iz dva prozora: prolazi tačno jedan', () async {
+  test('proizvođač prihvata istu porudžbinu iz dva prozora: ista namera, oba dobijaju isto stanje', () async {
     final placed = await order('u-test-4', 'p9', 1);
     final id = bodyOf(placed)['id'];
 
@@ -133,7 +133,8 @@ void main() {
       post('/orders/$id/status', 'pr-8', {'status': 'accepted'}),
     ]);
 
-    expect(answers.map((answer) => answer.statusCode), unorderedEquals([200, 409]));
-    expect(bodyOf(answers.firstWhere((answer) => answer.statusCode == 409))['code'], 'transition_not_allowed');
+    expect(answers.map((answer) => answer.statusCode), [200, 200]);
+    // Vreme prihvatanja je ono koje je prvo zabeleženo.
+    expect(answers.last.body, answers.first.body);
   });
 }
