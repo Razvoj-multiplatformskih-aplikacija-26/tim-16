@@ -19,7 +19,13 @@ class SessionGate extends StatelessWidget {
       SignedIn(:final user) => BlocProvider(
         key: ValueKey(user.id),
         create: (context) =>
-        ShopBloc(repository: context.read<ShopRepository>(), currentUser: user)..add(const LoadShopDataEvent()),
+        ShopBloc(
+          repository: context.read<ShopRepository>(),
+          currentUser: user,
+          // Otkazivanje koje je kupac poslao sa telefona stiže i ovde, bez
+          // akcije proizvođača, pa svi uređaji prikazuju isto stanje.
+          refreshEvery: const Duration(seconds: 30),
+        )..add(const LoadShopDataEvent()),
         child: const SvezkoBackofficeApp(),
       ),
       SignedOut(:final reason) => MaterialApp(

@@ -13,6 +13,8 @@ extension DomainErrorMessage on DomainError {
     StockOutOfRange(:final max) => 'Zaliha mora biti između 0 i $max.',
     TextLengthInvalid(:final kind, :final length, :final min, :final max) =>
       _textLengthMessage(kind, length, min, max),
+    TransitionNotAllowed(from: Cancelled(reason: CancelReason.byBuyer)) =>
+      'Kupac je otkazao ovu porudžbinu, pa njen status više ne može da se menja.',
     TransitionNotAllowed(:final from, :final to) =>
       'Promena stanja iz „${_statusName(from)}“ u „${_statusName(to)}“ nije dozvoljena.',
     CancellationNotAllowed(:final status) =>

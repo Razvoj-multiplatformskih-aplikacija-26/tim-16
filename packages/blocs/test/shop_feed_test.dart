@@ -121,6 +121,15 @@ void main() {
       expect('$noNetwork $serverDown', isNot(contains('Connection')));
     });
 
+    test('proizvođač čija izmena nije prošla saznaje da je kupac otkazao', () {
+      final error = TransitionNotAllowed(
+        from: const Cancelled(CancelReason.byBuyer),
+        to: Accepted(acceptedAt: DateTime.utc(2026, 12, 20)),
+      );
+
+      expect(error.message, 'Kupac je otkazao ovu porudžbinu, pa njen status više ne može da se menja.');
+    });
+
     test('porudžbina bez mreže ne prolazi, a kupac saznaje da je potrebna veza', () async {
       final server = SwitchableServer(orders: const []);
       final bloc = ShopBloc(repository: server, currentUser: buyer)..add(const LoadShopDataEvent());

@@ -106,4 +106,15 @@ Testovi: `apps/server/test/conflict_test.dart`.
   prikazu. Odbačeno: čuvanje gotove poruke, jer se iz nje ne vidi u kom je stanju
   porudžbina, a tekst ne bi pratio novu verziju aplikacije.
 
-Testovi: `apps/mobile/test/offline_test.dart`, grupa „odbijeno otkazivanje“.
+**Gde kupac vidi odbijanje i šta može dalje.** Poruka stoji iznad navigacije na
+svakom ekranu, i posle novog pokretanja aplikacije, dok kupac ne pritisne
+„U redu“. Kaže koja porudžbina nije otkazana, zašto i kom proizvođaču da se javi,
+a „Otvori porudžbinu“ vodi na njen detalj. Odbačeno: kratka poruka koja sama
+nestane, jer odbijanje često stigne kada kupac ne gleda u telefon.
+
+**Proizvođač** radi samo uz mrežu, pa razlog vidi odmah posle pokušaja izmene
+(„Kupac je otkazao ovu porudžbinu…“). Backoffice, kao i telefon, pita server na
+svakih 30 s, pa posle sinhronizacije svi prikazuju isto stanje.
+
+Testovi: `apps/mobile/test/offline_test.dart`, grupa „odbijeno otkazivanje“, i
+`apps/mobile/test/rejected_cancellations_test.dart`.

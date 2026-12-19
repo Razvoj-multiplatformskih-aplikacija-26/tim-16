@@ -230,6 +230,13 @@ Podaci važe dok traje prijava: na serveru je to `SESSION_TTL_MINUTES` (podrazum
 5. **Povratak veze:** isključi avionski režim ili `docker compose start server`, pa „Pokušaj ponovo“.
 6. **Odjava bez mreže i drugi korisnik:** bez mreže odjava sa ekrana Profil prikazuje poruku iz
    tabele gore. Uz mrežu se prijavi `kupac2`, koji vidi samo svoje porudžbine.
+7. **Sukob kupca i proizvođača:** `kupac1` poruči „Med“ na telefonu, a `proizvodjac2` u
+   backoffice-u prihvati porudžbinu. Osveži telefon, uključi avionski režim i otkaži porudžbinu:
+   vidi se oznaka „Čeka slanje“. Proizvođač zatim porudžbinu prebaci u „U pripremi“. Po povratku veze telefon
+   i backoffice prikazuju „U pripremi“, a kupac na svakom ekranu vidi zašto otkazivanje nije prošlo.
+   Poruka ostaje i ako se aplikacija ugasi, dok kupac ne pritisne „U redu“.
+8. **Ista namera:** isti kupac na dva telefona (emulatora) bez mreže otkaže istu porudžbinu. Po povratku
+   veze oba prikazuju „Otkazana“, bez poruke o grešci, a zaliha se vraća samo jednom.
 
 Testovi: `flutter test` u `apps/mobile` (lokalna baza, prijava bez mreže, odjava, traka) i
 `dart test` u `packages/blocs`.
@@ -259,4 +266,4 @@ Lažni podaci (kao u KT1): `flutter run --dart-define=FAKE=true`
 
 ## Sinhronizacija
 
-Pravila reda operacija, ponavljanja i ključa: [docs/sinhronizacija.md](docs/sinhronizacija.md).
+Pravila reda operacija, ponavljanja, ključa, sukoba i odbijanja: [docs/sinhronizacija.md](docs/sinhronizacija.md).

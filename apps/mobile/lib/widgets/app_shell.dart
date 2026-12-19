@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import 'app_bottom_navigation.dart';
 import 'connection_bar.dart';
+import 'rejected_cancellations.dart';
 
 
 class AppShell extends StatelessWidget {
@@ -48,6 +49,7 @@ class AppShell extends StatelessWidget {
         body: Column(
           children: [
             Expanded(child: navigationShell),
+            RejectedCancellations(onOpen: (id) => context.go('/orders/${id.value}')),
             const ConnectionBar(),
           ],
         ),
