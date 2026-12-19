@@ -44,7 +44,7 @@ Order orderOf(String id, OrderStatus status, {User buyer = kupac1}) => Order(
 /// Server prodavnice koji se može "isključiti" (avionski režim).
 final class FakeShopServer implements ShopRepository,OrderCancellationSender {
   FakeShopServer(this.orders);
-
+  DomainError? rejectCancellation;
   List<Order> orders;
   var reachable = true;
 
@@ -58,6 +58,7 @@ final class FakeShopServer implements ShopRepository,OrderCancellationSender {
   @override
   Future<Order> sendCancellation(OrderId orderId, {required String idempotencyKey}) async {
     if (!reachable) throw const RepositoryUnavailable('Nema veze sa serverom.');
+    if (rejectCancellation case final error?) throw ActionRejected(error);
     keys.add(idempotencyKey);
     final cancelled = orderOf(orderId.value, const Cancelled(CancelReason.byBuyer));
     orders = [for (final order in orders) order.id == orderId ? cancelled : order];
@@ -274,5 +275,25 @@ void main() {
     final latest = await restarted.watch().first;
     expect(latest!.pending, isEmpty);
     expect(latest.orders.single.status, isA<Cancelled>());
+  });
+  test('server odbije otkazivanje: izlazi iz reda, ne šalje se ponovo, porudžbina se vraća na stanje sa servera', () async {
+    await feed.refresh();
+    // Proizvođač je u međuvremenu poslao porudžbinu.
+    final shipped = orderOf('o1', Shipped(shippedAt: DateTime.utc(2026, 12, 17, 11)));
+    server
+      ..orders = [shipped]
+      ..rejectCancellation = CancellationNotAllowed(shipped.status);
+
+    await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+    await pumpEventQueue();
+
+    final operation = await database.select(database.outbox).getSingle();
+    expect(operation.problem, isNotNull);
+    final latest = await feed.watch().first;
+    expect(latest!.pending, isEmpty);
+    expect(latest.orders.single.status, isA<Shipped>());
+
+    await feed.refresh();
+    expect(server.keys, isEmpty, reason: 'odbijena operacija se ne šalje ponovo');
   });
 }

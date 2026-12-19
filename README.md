@@ -255,3 +255,8 @@ Lažni podaci (kao u KT1): `flutter run --dart-define=FAKE=true`
 |---|---|---|
 | Kupac | kupac1, kupac2 | mobilna |
 | Proizvođač | proizvodjac1, proizvodjac2, proizvodjac9 | backoffice |
+
+
+## Sinhronizacija
+
+Pravila reda operacija, ponavljanja i ključa: [docs/sinhronizacija.md](docs/sinhronizacija.md).

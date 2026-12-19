@@ -18,6 +18,7 @@ import 'local/local_database.dart';
 ///
 /// Otkazivanje ide kroz trajni red (tabela `Outbox`): upisuje se odmah, a na
 /// server stiže kada ima veze, sa ključem koji je dobilo pri upisu u red.
+/// Pravila ponavljanja: docs/sinhronizacija.md.
 final class LocalFirstShopFeed implements ShopFeed {
   LocalFirstShopFeed({
     required this.server,
@@ -147,17 +148,47 @@ final class LocalFirstShopFeed implements ShopFeed {
           OrderId(operation.orderId),
           idempotencyKey: operation.idempotencyKey,
         );
-      } catch (_) {
-        // Nema veze ili server ne odgovara: operacija ostaje u redu i šalje se
-        // pri sledećem osvežavanju. Odbijanje servera obrađujemo u koraku 4.
+      } on RepositoryUnavailable {
+        // Nema veze, istek vremena ili greška servera (5xx): operacija ostaje
+        // u redu i šalje se pri sledećem osvežavanju.
         return;
+      } on SessionEnded {
+        // Prijava je istekla: operacija čeka da se isti kupac ponovo prijavi.
+        return;
+      } on ActionRejected catch (rejection) {
+        // Server je odbio pravilom (npr. porudžbina je u međuvremenu poslata).
+        await _reject(operation, rejection.error.message);
+        continue;
+      } on ActionRefused catch (refusal) {
+        // Prethodni pokušaj sa istim ključem server još obrađuje: probaj kasnije.
+        if (refusal.code == ErrorCodes.idempotencyKeyInUse) return;
+        // Server je odbio iz drugog razloga (403, 404...): ni ponovo neće uspeti.
+        await _reject(operation, refusedByServerMessage);
+        continue;
       }
+      // Server je prihvatio: operacija izlazi iz reda, a porudžbina dobija
+      // stanje kakvo je server vratio.
       await database.transaction(() async {
         await (database.delete(database.outbox)..where((row) => row.id.equals(operation.id))).go();
         if (await _signedIn()) {
           await database.into(database.storedOrders).insertOnConflictUpdate(_orderRow(saved));
         }
       });
+    }
+  }
+
+  /// Server je odbio operaciju: ona izlazi iz reda i ne šalje se ponovo,
+  /// razlog ostaje zapisan za kupca, a porudžbina se vraća na stanje sa servera.
+  Future<void> _reject(OutboxData operation, String reason) async {
+    await (database.update(database.outbox)..where((row) => row.id.equals(operation.id)))
+        .write(OutboxCompanion(problem: Value(reason)));
+    try {
+      final current = (await server.loadOrders())
+          .where((order) => order.id.value == operation.orderId)
+          .firstOrNull;
+      if (current != null) await keepOrder(current);
+    } catch (_) {
+      // Bez veze: stanje sa servera stiže pri sledećem osvežavanju.
     }
   }
 
