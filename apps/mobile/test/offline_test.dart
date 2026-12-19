@@ -296,4 +296,83 @@ void main() {
     await feed.refresh();
     expect(server.keys, isEmpty, reason: 'odbijena operacija se ne šalje ponovo');
   });
+
+  group('odbijeno otkazivanje', () {
+    /// Kupac otkaže bez mreže, a proizvođač u međuvremenu počne pripremu.
+    Future<void> cancelWhilePreparing() async {
+      await feed.refresh();
+      server.reachable = false;
+      await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+      await pumpEventQueue();
+      server
+        ..reachable = true
+        ..orders = [orderOf('o1', const Preparing())]
+        ..rejectCancellation = const CancellationNotAllowed(Preparing());
+      await feed.refresh();
+    }
+
+    test('razlog ostaje i posle gašenja aplikacije, dok ga kupac ne pročita', () async {
+      await cancelWhilePreparing();
+      server.reachable = false;
+      final restarted = LocalFirstShopFeed(server: server, sender: server, database: database);
+
+      final latest = (await restarted.watch().first)!;
+      final rejection = latest.rejections.single;
+      expect(rejection.orderId, const OrderId('o1'));
+      expect((rejection.reason! as CancellationNotAllowed).status, const Preparing());
+      expect(latest.orders.single.status, const Preparing());
+      expect(latest.pending, isEmpty);
+
+      await restarted.acknowledge(rejection.key);
+
+      expect((await restarted.watch().first)!.rejections, isEmpty);
+      expect(await database.select(database.outbox).get(), isEmpty);
+    });
+
+    test('stanje zbog kog je odbijeno vidi se odmah, bez novog čitanja sa servera', () async {
+      await feed.refresh();
+      // Lista na serveru je namerno stara: stanje stiže samo uz odbijanje.
+      server.rejectCancellation = const CancellationNotAllowed(Preparing());
+
+      await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+      await feed.send();
+
+      expect((await feed.watch().first)!.orders.single.status, const Preparing());
+    });
+
+    test('ne vidi ga drugi kupac na istom telefonu, a prvog čeka do sledeće prijave', () async {
+      await cancelWhilePreparing();
+      await sessions.logOut();
+
+      sessionServer.signedIn = kupac2;
+      await sessions.logIn(username: 'kupac2', password: 'svezko-demo');
+      await feed.refresh();
+      expect((await feed.watch().first)!.rejections, isEmpty);
+
+      await sessions.logOut();
+      sessionServer.signedIn = kupac1;
+      await sessions.logIn(username: 'kupac1', password: 'svezko-demo');
+      await feed.refresh();
+      expect((await feed.watch().first)!.rejections, hasLength(1));
+    });
+
+    test('otkazivanje koje još čeka slanje ne može da se skloni kao pročitano', () async {
+      await feed.refresh();
+      server.reachable = false;
+      await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+      await pumpEventQueue();
+      final waiting = await database.select(database.outbox).getSingle();
+
+      await feed.acknowledge(waiting.idempotencyKey);
+
+      expect(await database.select(database.outbox).get(), hasLength(1));
+    });
+
+    test('razlog koji je zapisala starija verzija aplikacije ne obara čitanje', () async {
+      await cancelWhilePreparing();
+      await database.customUpdate("UPDATE outbox SET problem = 'Porudžbina ne može da se otkaže.'");
+
+      expect((await feed.watch().first)!.rejections.single.reason, isNull);
+    });
+  });
 }

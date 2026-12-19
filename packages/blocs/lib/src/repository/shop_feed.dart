@@ -25,6 +25,28 @@ abstract interface class ShopFeed {
   /// Kupac je otkazao porudžbinu. Izvor sa lokalnom bazom je upisuje u red
   /// i šalje kad može; izvor bez baze je šalje odmah i baca ako ne uspe.
   Future<void> cancelOrder(Order cancelled);
+
+  /// Kupac je pročitao zašto je operacija odbijena ([RejectedCancellation.key]),
+  /// pa se više ne prikazuje.
+  Future<void> acknowledge(String key);
+}
+
+/// Otkazivanje iz reda koje je server odbio. Ne šalje se ponovo, a čuva se
+/// dok kupac ne pročita razlog.
+final class RejectedCancellation extends Equatable {
+  const RejectedCancellation({required this.key, required this.orderId, required this.reason});
+
+  /// Ključ operacije iz reda.
+  final String key;
+  final OrderId orderId;
+
+  /// Pravilo po kome je server odbio; `null` kada ga ova verzija aplikacije
+  /// ne poznaje.
+  final DomainError? reason;
+
+  /// Razlog se posle odbijanja ne menja, pa je ključ dovoljan za poređenje.
+  @override
+  List<Object?> get props => [key, orderId];
 }
 
 /// Podaci jedne prijave u trenutku poslednjeg uspešnog osvežavanja.
@@ -35,6 +57,7 @@ final class ShopSnapshot extends Equatable {
     required this.producers,
     required this.refreshedAt,
     this.pending=const {},
+    this.rejections = const [],
   });
 
   final List<Product> products;
@@ -46,6 +69,9 @@ final class ShopSnapshot extends Equatable {
 
   final Set<OrderId>pending;
 
+  /// Odbijena otkazivanja koja kupac još nije pročitao.
+  final List<RejectedCancellation> rejections;
+
   ShopSnapshot withOrder(Order order) {
     final known = orders.any((item) => item.id == order.id);
     return ShopSnapshot(
@@ -54,11 +80,12 @@ final class ShopSnapshot extends Equatable {
       producers: producers,
       refreshedAt: refreshedAt,
       pending: pending,
+      rejections: rejections,
     );
   }
 
   @override
-  List<Object?> get props => [products, orders, producers, refreshedAt,pending];
+  List<Object?> get props => [products, orders, producers, refreshedAt, pending, rejections];
 }
 
 /// Izvor bez lokalne baze: podaci žive samo dok je aplikacija upaljena.
@@ -99,6 +126,10 @@ final class OnlineShopFeed implements ShopFeed {
   /// stiže do ekrana kao i do sada.
   @override
   Future<void> cancelOrder(Order cancelled) async => keepOrder(await repository.saveOrder(cancelled));
+
+  /// Bez reda nema ni odbijenih operacija: razlog odmah stiže kao greška.
+  @override
+  Future<void> acknowledge(String key) async {}
 
   ShopSnapshot _publish(ShopSnapshot snapshot) {
     _latest = snapshot;

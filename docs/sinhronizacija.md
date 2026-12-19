@@ -93,3 +93,17 @@ prihvaćenu porudžbinu.
   proizvođač za to vreme ne zna da li da priprema robu.
 
 Testovi: `apps/server/test/conflict_test.dart`.
+
+## Šta biva sa odbijenom operacijom na telefonu
+
+- Izlazi iz slanja i **ne šalje se ponovo**. U istoj transakciji se zapisuju razlog
+  i stanje porudžbine zbog kog je server odbio, pa kupac nikada ne vidi
+  „Otkazana“ za porudžbinu koja se priprema.
+- Razlog ostaje u lokalnoj bazi (`Outbox.problem`) **dok ga kupac ne pročita**:
+  preživi gašenje aplikacije, rad bez mreže i odjavu. Vidi ga samo kupac koji je
+  otkazao, ne i drugi kupac na istom telefonu.
+- Čuva se u obliku ugovora (kôd i podaci pravila), a poruka se pravi pri
+  prikazu. Odbačeno: čuvanje gotove poruke, jer se iz nje ne vidi u kom je stanju
+  porudžbina, a tekst ne bi pratio novu verziju aplikacije.
+
+Testovi: `apps/mobile/test/offline_test.dart`, grupa „odbijeno otkazivanje“.

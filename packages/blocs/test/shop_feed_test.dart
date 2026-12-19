@@ -91,6 +91,11 @@ final class StoredFeed implements ShopFeed {
   @override
   Future<void> cancelOrder(Order cancelled) async {}
 
+  final acknowledged = <String>[];
+
+  @override
+  Future<void> acknowledge(String key) async => acknowledged.add(key);
+
   @override
   Stream<ShopSnapshot?> watch() => Stream.value(stored);
 
@@ -224,6 +229,34 @@ void main() {
       final offline = await bloc.stream.firstWhere((s) => s.refreshFailure != null);
       expect(offline, isA<ShopEmpty>());
       expect(offline.refreshedAt, DateTime.utc(2026, 12, 17, 10));
+      await bloc.close();
+    });
+
+    test('odbijeno otkazivanje stiže do ekrana iz izvora, a pročitano se javlja izvoru', () async {
+      const rejection = RejectedCancellation(
+        key: 'k-1',
+        orderId: OrderId('o1'),
+        reason: CancellationNotAllowed(Preparing()),
+      );
+      final feed = StoredFeed(
+        ShopSnapshot(
+          products: [honey()],
+          orders: [orderOf('o1', const Preparing())],
+          producers: const [producer],
+          refreshedAt: DateTime.utc(2026, 12, 16, 20),
+          rejections: const [rejection],
+        ),
+      );
+      final bloc = ShopBloc(repository: SwitchableServer(orders: const []), feed: feed, currentUser: buyer)
+        ..add(const LoadShopDataEvent());
+
+      // Ostaje i kada osvežavanje ne uspe.
+      final state = await loadedWhere(bloc, (s) => s.refreshFailure != null);
+      expect(state.rejections, const [rejection]);
+
+      bloc.add(const AcknowledgeRejectionEvent('k-1'));
+      await pumpEventQueue();
+      expect(feed.acknowledged, ['k-1']);
       await bloc.close();
     });
 

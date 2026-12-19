@@ -17,6 +17,9 @@ final class StoredFeed implements ShopFeed {
   Future<void> cancelOrder(Order cancelled) async {}
 
   @override
+  Future<void> acknowledge(String key) async {}
+
+  @override
   Stream<ShopSnapshot?> watch() => Stream.value(
     ShopSnapshot(
       products: [honey()],

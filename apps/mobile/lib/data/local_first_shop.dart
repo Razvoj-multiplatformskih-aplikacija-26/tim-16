@@ -157,13 +157,13 @@ final class LocalFirstShopFeed implements ShopFeed {
         return;
       } on ActionRejected catch (rejection) {
         // Server je odbio pravilom (npr. porudžbina je u međuvremenu poslata).
-        await _reject(operation, rejection.error.message);
+        await _reject(operation, problemOf(rejection.error));
         continue;
       } on ActionRefused catch (refusal) {
         // Prethodni pokušaj sa istim ključem server još obrađuje: probaj kasnije.
         if (refusal.code == ErrorCodes.idempotencyKeyInUse) return;
         // Server je odbio iz drugog razloga (403, 404...): ni ponovo neće uspeti.
-        await _reject(operation, refusedByServerMessage);
+        await _reject(operation, ProblemDto(status: 400, code: refusal.code, params: refusal.params));
         continue;
       }
       // Server je prihvatio: operacija izlazi iz reda, a porudžbina dobija
@@ -179,9 +179,25 @@ final class LocalFirstShopFeed implements ShopFeed {
 
   /// Server je odbio operaciju: ona izlazi iz reda i ne šalje se ponovo,
   /// razlog ostaje zapisan za kupca, a porudžbina se vraća na stanje sa servera.
-  Future<void> _reject(OutboxData operation, String reason) async {
-    await (database.update(database.outbox)..where((row) => row.id.equals(operation.id)))
-        .write(OutboxCompanion(problem: Value(reason)));
+  ///
+  /// Razlog se čuva u obliku ugovora, a ne kao gotova poruka: aplikacija od
+  /// njega pravi poruku tek kada je prikazuje.
+  Future<void> _reject(OutboxData operation, ProblemDto problem) async {
+    final restored = await database.transaction(() async {
+      await (database.update(database.outbox)..where((row) => row.id.equals(operation.id)))
+          .write(OutboxCompanion(problem: Value(jsonEncode(problem.toJson()))));
+      // Uz odbijeno otkazivanje server šalje stanje zbog kog je odbio, pa se
+      // ono upisuje zajedno sa razlogom, i ako veza odmah zatim pukne.
+      if (domainErrorOf(problem) case CancellationNotAllowed(:final status)) {
+        final stored = await (database.select(database.storedOrders)
+          ..where((row) => row.id.equals(operation.orderId)))
+            .getSingleOrNull();
+        if (stored != null) await keepOrder(_orderFrom(stored).withStatus(status));
+        return true;
+      }
+      return false;
+    });
+    if (restored) return;
     try {
       final current = (await server.loadOrders())
           .where((order) => order.id.value == operation.orderId)
@@ -192,6 +208,13 @@ final class LocalFirstShopFeed implements ShopFeed {
     }
   }
 
+  /// Kupac je pročitao razlog. Operacija koja još čeka slanje se ne dira.
+  @override
+  Future<void> acknowledge(String key) async {
+    await (database.delete(database.outbox)..where((row) => row.idempotencyKey.equals(key) & row.problem.isNotNull()))
+        .go();
+  }
+
   Future<ShopSnapshot?> _read() async {
     final refresh = await database.select(database.shopRefreshes).getSingleOrNull();
     if (refresh == null) return null;
@@ -199,7 +222,7 @@ final class LocalFirstShopFeed implements ShopFeed {
     final orders = await database.select(database.storedOrders).get();
     final producers = await database.select(database.storedProducers).get();
     final waiting = await _waitingOrderIds();
-    final readOrders = [for (final row in orders) orderFromDto(OrderDto.fromJson(_object(row.contract)))]
+    final readOrders = [for (final row in orders) _orderFrom(row)]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return ShopSnapshot(
       products: [for (final row in products) productFromDto(ProductDto.fromJson(_object(row.contract)))],
@@ -207,6 +230,7 @@ final class LocalFirstShopFeed implements ShopFeed {
       producers: [for (final row in producers) producerFromDto(ProducerDto.fromJson(_object(row.contract)))],
       refreshedAt: refresh.refreshedAt,
       pending: {for (final id in waiting) OrderId(id)},
+      rejections: await _rejections(),
     );
   }
 
@@ -220,6 +244,35 @@ final class LocalFirstShopFeed implements ShopFeed {
         .get();
     return {for (final row in rows) row.orderId};
   }
+
+  /// Odbijena otkazivanja prijavljenog kupca, redom kojim su napravljena.
+  Future<List<RejectedCancellation>> _rejections() async {
+    final buyer = await _signedInId();
+    if (buyer == null) return const [];
+    final rows = await (database.select(database.outbox)
+      ..where((row) => row.buyerId.equals(buyer) & row.problem.isNotNull())
+      ..orderBy([(row) => OrderingTerm.asc(row.id)]))
+        .get();
+    return [
+      for (final row in rows)
+        RejectedCancellation(
+          key: row.idempotencyKey,
+          orderId: OrderId(row.orderId),
+          reason: _reasonOf(row.problem!),
+        ),
+    ];
+  }
+
+  static DomainError? _reasonOf(String problem) {
+    try {
+      return domainErrorOf(ProblemDto.fromJson(_object(problem)));
+    } on FormatException {
+      // Prethodna verzija aplikacije je ovde čuvala gotovu poruku.
+      return null;
+    }
+  }
+
+  static Order _orderFrom(StoredOrder row) => orderFromDto(OrderDto.fromJson(_object(row.contract)));
 
   StoredOrdersCompanion _orderRow(Order order) =>
       StoredOrdersCompanion.insert(id: order.id.value, contract: jsonEncode(orderToDto(order).toJson()));

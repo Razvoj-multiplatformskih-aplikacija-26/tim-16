@@ -1,6 +1,8 @@
 import 'package:domain/domain.dart';
 import 'package:equatable/equatable.dart';
 
+import '../repository/shop_feed.dart';
+
 /// Jednokratna poruka za ekran posle akcije (ekran je pokaže i zaboravi).
 sealed class ShopFeedback extends Equatable {
   const ShopFeedback();
@@ -129,6 +131,7 @@ final class ShopLoaded extends ShopState {
     this.refreshedAt,
     this.refreshFailure,
     this.pending=const {},
+    this.rejections = const [],
   });
 
   final List<Product> products;
@@ -146,6 +149,9 @@ final class ShopLoaded extends ShopState {
   /// Porudžbine čije otkazivanje čeka slanje; ekran ih označava.
   final Set<OrderId> pending;
 
+  /// Otkazivanja koja je server odbio, dok kupac ne pročita razlog.
+  final List<RejectedCancellation> rejections;
+
   bool waitsToSend(OrderId id) => pending.contains(id);
 
   String producerName(UserId id) =>
@@ -161,6 +167,7 @@ final class ShopLoaded extends ShopState {
     Object? refreshFailure,
     bool clearRefreshFailure = false,
     Set<OrderId>? pending,
+    List<RejectedCancellation>? rejections,
   }) =>
       ShopLoaded(
         products: products ?? this.products,
@@ -170,8 +177,10 @@ final class ShopLoaded extends ShopState {
         refreshedAt: refreshedAt ?? this.refreshedAt,
         refreshFailure: clearRefreshFailure ? null : (refreshFailure ?? this.refreshFailure),
         pending: pending ?? this.pending,
+        rejections: rejections ?? this.rejections,
       );
 
   @override
-  List<Object?> get props => [products, orders, producers, feedback, refreshedAt, refreshFailure, pending];
+  List<Object?> get props =>
+      [products, orders, producers, feedback, refreshedAt, refreshFailure, pending, rejections];
 }

@@ -24,6 +24,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     on<ShopSnapshotArrived>(_onSnapshotArrived);
     on<CreateOrderEvent>(_onCreateOrder);
     on<CancelOrderEvent>(_onCancelOrder);
+    on<AcknowledgeRejectionEvent>((event, emit) => this.feed.acknowledge(event.key));
     on<ChangeOrderStatusEvent>(_onChangeOrderStatus);
     on<DeleteProductEvent>(_onDeleteProduct);
     on<AddProductEvent>(_onAddProduct);
@@ -67,7 +68,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
       _ => current.refreshFailure,
     };
     final visible = snapshot.products.where((p) => p.published).toList();
-    if (visible.isEmpty && snapshot.orders.isEmpty) {
+    if (visible.isEmpty && snapshot.orders.isEmpty && snapshot.rejections.isEmpty) {
       emit(ShopEmpty(refreshedAt: snapshot.refreshedAt, refreshFailure: failure));
       return;
     }
@@ -108,6 +109,7 @@ class ShopBloc extends Bloc<ShopEvent, ShopState> {
     refreshedAt: snapshot.refreshedAt,
     refreshFailure: refreshFailure,
     pending: snapshot.pending,
+    rejections: snapshot.rejections,
   );
 
   /// Server je odbio akciju pravilom jer je klijent radio nad zastarelim

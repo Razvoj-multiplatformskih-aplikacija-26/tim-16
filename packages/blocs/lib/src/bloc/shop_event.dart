@@ -59,6 +59,16 @@ final class CancelOrderEvent extends ShopEvent {
   List<Object?> get props => [orderId];
 }
 
+/// Kupac je pročitao zašto je server odbio otkazivanje.
+final class AcknowledgeRejectionEvent extends ShopEvent {
+  const AcknowledgeRejectionEvent(this.key);
+
+  final String key;
+
+  @override
+  List<Object?> get props => [key];
+}
+
 final class ChangeOrderStatusEvent extends ShopEvent {
   const ChangeOrderStatusEvent({required this.orderId, required this.status});
   final OrderId orderId;
