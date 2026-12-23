@@ -269,3 +269,45 @@ Lažni podaci (kao u KT1): `flutter run --dart-define=FAKE=true`
 ## Sinhronizacija
 
 Pravila reda operacija, ponavljanja, ključa, sukoba i odbijanja: [docs/sinhronizacija.md](docs/sinhronizacija.md).
+
+
+## Sopstveni plugin: podsetnik za preuzimanje (stavka 5)
+
+Kupac koji porudžbinu preuzima na gazdinstvu na detalju porudžbine pritisne
+„Dodaj u kalendar“, a telefon otvori kalendar sa popunjenim događajem:
+kod kog proizvođača, šta preuzima i predlog vremena (sutra 10–11 h), koje kupac
+menja pre čuvanja. Porudžbina u podacima nema vreme preuzimanja, pa ga telefon
+ne izmišlja nego predlaže.
+
+| Deo | Gde |
+|---|---|
+| Plugin paket (član workspace-a) | `plugins/pickup_calendar` |
+| Veza Dart ↔ Kotlin, na jednom mestu (Pigeon) | `plugins/pickup_calendar/pigeons/calendar_api.dart` |
+| Nativni kôd (Kotlin) | `plugins/pickup_calendar/android/src/main/kotlin/rs/svezko/pickup_calendar/PickupCalendarPlugin.kt` |
+| Port u zajedničkom paketu | `packages/blocs/lib/src/repository/pickup_reminders.dart` |
+| Adapter u aplikaciji | `apps/mobile/lib/data/calendar_pickup_reminders.dart` |
+| Dugme | `apps/mobile/lib/widgets/pickup_reminder_button.dart` |
+
+**Zašto kalendar preko Intent-a, a ne direktan upis:** plugin otvara kalendar
+(`ACTION_INSERT`), a kupac sam čuva događaj, pa **dozvola nije potrebna**.
+Odbačeno: direktan upis sa dozvolom `WRITE_CALENDAR`, jer traži više prava nego
+što treba, a kupac ne vidi šta se upisuje.
+
+**Šta kupac vidi kada mogućnost ne postoji:**
+
+| Situacija | Poruka |
+|---|---|
+| iOS, veb, macOS, Windows, Linux (nema nativne implementacije) | „Podsetnik u kalendaru nije dostupan na ovom uređaju.“ |
+| Android bez aplikacije za kalendar | „Na telefonu nema aplikacije za kalendar, pa podsetnik ne može da se doda.“ |
+
+**Kako se proverava:** Android emulator sa slikom „Google Play“ i instaliranim
+Google Calendar-om (prijavljen nalog). Kao `kupac1` otvorite `o-1001` ili
+`o-1003` (preuzimanje) i pritisnite „Dodaj u kalendar“.
+
+Ponovno generisanje veze posle izmene `pigeons/calendar_api.dart`:
+
+    cd plugins/pickup_calendar
+    dart run pigeon --input pigeons/calendar_api.dart
+
+Testovi: `plugins/pickup_calendar/test/pickup_calendar_test.dart` (kanal) i
+`apps/mobile/test/pickup_reminders_test.dart` (adapter i ekran bez implementacije).
