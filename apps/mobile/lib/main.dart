@@ -11,6 +11,7 @@ import 'data/local_first_shop.dart';
 import 'data/secure_token_store.dart';
 import 'server_address.dart';
 import 'session_gate.dart';
+import 'data/calendar_pickup_reminders.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +44,7 @@ void main() {
         RepositoryProvider<ShopRepository>.value(value: shop),
         RepositoryProvider<ShopFeed>.value(value: feed),
         RepositoryProvider<SessionRepository>.value(value: sessions),
+        RepositoryProvider<PickupReminders>.value(value: CalendarPickupReminders()),
       ],
       child: BlocProvider(
         create: (_) => SessionBloc(sessions: sessions, admits: canUseMobileApp)..add(const SessionRestoreRequested()),

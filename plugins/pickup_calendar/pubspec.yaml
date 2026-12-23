@@ -1,0 +1,38 @@
+name: pickup_calendar
+description: Dodaje podsetnik za preuzimanje porudžbine u kalendar telefona; na Androidu otvara kalendar sa popunjenim događajem.
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.5
+  flutter: '>=3.38.0'
+resolution: workspace
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_web_plugins:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  pigeon: 27.3.0
+
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: rs.svezko.pickup_calendar
+        pluginClass: PickupCalendarPlugin
+      ios:
+        dartPluginClass: UnavailableCalendar
+      macos:
+        dartPluginClass: UnavailableCalendar
+      windows:
+        dartPluginClass: UnavailableCalendar
+      linux:
+        dartPluginClass: UnavailableCalendar
+      web:
+        pluginClass: UnavailableCalendarWeb
+        fileName: src/unavailable_calendar_web.dart

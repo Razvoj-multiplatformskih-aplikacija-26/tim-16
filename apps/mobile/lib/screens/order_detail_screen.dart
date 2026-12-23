@@ -7,6 +7,7 @@ import '../text/labels.dart';
 import '../widgets/cancel_order_dialog.dart';
 import '../widgets/error_view.dart';
 import '../widgets/pending_badge.dart';
+import '../widgets/pickup_reminder_button.dart';
 
 
 class OrderDetailScreen extends StatelessWidget {
@@ -64,6 +65,16 @@ class OrderDetailScreen extends StatelessWidget {
               ? order.method.label
               : '${order.method.label}: ${order.address!.value}',
         ),
+        if (PickupReminderButton.showsFor(order)) ...[
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: PickupReminderButton(
+              order: order,
+              producerName: state.producerName(order.producerId),
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
         Text('Stavke', style: Theme.of(context).textTheme.titleMedium),
         const SizedBox(height: 8),

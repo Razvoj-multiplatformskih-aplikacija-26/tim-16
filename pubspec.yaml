@@ -12,3 +12,4 @@ workspace:
   - packages/domain
   - packages/mapping
   - packages/blocs
+  - plugins/pickup_calendar

@@ -42,6 +42,8 @@ dependencies:
     path: ../../packages/contract
   mapping:
     path: ../../packages/mapping
+  pickup_calendar:
+    path: ../../plugins/pickup_calendar
   cupertino_icons: ^1.0.8
   drift: 2.34.4
   drift_flutter: 0.3.1
