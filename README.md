@@ -212,10 +212,12 @@ Podaci važe dok traje prijava: na serveru je to `SESSION_TTL_MINUTES` (podrazum
 
 | Događaj | Šta se dešava na telefonu |
 |---|---|
-| Odjava uz mrežu | brišu se token i cela lokalna baza |
-| Odjava bez mreže | isto se briše sve, a ekran za prijavu kaže: „Odjavljeni ste bez veze sa serverom. Porudžbine i ponuda su obrisane sa ovog telefona, a prijava na serveru ističe sama.“ |
-| Prijava istekla (server vrati 401 pri sledećoj vezi) | brišu se token i cela baza; poruka „Prijava je istekla…“ |
-| Prijava drugog kupca na istom telefonu | baza se prvo isprazni, pa drugi kupac vidi samo svoje porudžbine |
+| Odjava uz mrežu | brišu se token, ponuda, porudžbine i ko je prijavljen; **neposlata otkazivanja ostaju** u redu |
+| Odjava bez mreže | isto; ekran za prijavu kaže da su porudžbine i ponuda obrisane, a da se neposlata otkazivanja šalju pri sledećoj prijavi |
+| Odjava dok otkazivanje čeka slanje | pre odjave dijalog: „Otkazivanje još nije poslato… šalje se kada se ponovo prijavite“; kupac bira „Ostani prijavljen“ ili „Odjavi se“ |
+| Prijava istekla (server vrati 401) | brišu se podaci prijave, red ostaje; poruka „Prijava je istekla…“ kaže i da je otkazivanje sačuvano |
+| Prijava drugog kupca na istom telefonu | podaci prethodnog se brišu; drugi kupac **ne vidi i ne šalje** otkazivanja prethodnog |
+| Prethodni kupac se ponovo prijavi | njegova otkazivanja odlaze na server pri prvom osvežavanju |
 | Odgovor servera stigne posle odjave | ne upisuje se |
 
 ### Kako se proverava rad bez mreže

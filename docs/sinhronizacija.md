@@ -118,3 +118,32 @@ svakih 30 s, pa posle sinhronizacije svi prikazuju isto stanje.
 
 Testovi: `apps/mobile/test/offline_test.dart`, grupa „odbijeno otkazivanje“, i
 `apps/mobile/test/rejected_cancellations_test.dart`.
+
+## Odjava i neposlate operacije (stavka 4)
+
+**Odjava čeka.** Neposlato otkazivanje ostaje na telefonu (tabela `Outbox` se ne
+briše pri odjavi) i šalje se kada se isti kupac ponovo prijavi. Operacija nosi
+`buyerId`, pa je drugi kupac na istom telefonu ne vidi i ne šalje u svoje ime.
+
+- Odjava dok nešto čeka slanje: dijalog kaže koliko otkazivanja nije stiglo i
+  šta će biti s njima; kupac bira „Ostani prijavljen“ ili „Odjavi se“.
+- Prijava istekla: nema dijaloga, pa poruka na ekranu za prijavu kaže da je
+  otkazivanje sačuvano.
+
+Odbačeno:
+
+- *Odjava šalje sve pre odjave*: bez mreže ne može, pa bi odjava čekala ili pukla.
+- *Odjava pita da li da obriše*: kupac bi slučajno izgubio otkazivanje, a
+  proizvođač bi spremio robu koju niko neće preuzeti.
+
+## Koje greške korisnik vidi, a koje red rešava sam (stavka 4)
+
+| Greška | Ko je rešava | Šta kupac vidi |
+|---|---|---|
+| Nema veze, server ne odgovara, 5xx | red sam, pri sledećem osvežavanju | traka „Van mreže“ ili „Server ne radi“ i „Čeka slanje“ na porudžbini |
+| 409 „još se obrađuje“ | red sam | „Čeka slanje“ |
+| Prijava istekla | red čeka istog kupca | ekran za prijavu, uz poruku da je otkazivanje sačuvano |
+| Server odbio otkazivanje | kupac | poruka iznad navigacije: koja porudžbina, zašto i kome da se javi |
+
+Testovi: `apps/mobile/test/offline_test.dart` („neposlato otkazivanje preživi
+odjavu…“) i `apps/mobile/test/outbox_test.dart`.

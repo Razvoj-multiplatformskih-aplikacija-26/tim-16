@@ -375,4 +375,35 @@ void main() {
       expect((await feed.watch().first)!.rejections.single.reason, isNull);
     });
   });
+  test('neposlato otkazivanje preživi odjavu, ne šalje se u ime drugog kupca, a šalje se kada se isti kupac vrati', () async {
+    await feed.refresh();
+    server.reachable = false;
+    await feed.cancelOrder(orderOf('o1', const Cancelled(CancelReason.byBuyer)));
+    await pumpEventQueue();
+
+    // Odjava bez mreže.
+    sessionServer.reachable = false;
+    await expectLater(sessions.logOut(), throwsA(isA<RepositoryUnavailable>()));
+    expect(await database.select(database.outbox).get(), hasLength(1), reason: 'ne briše se tiho');
+
+    // Drugi kupac na istom telefonu, uz mrežu.
+    server.reachable = true;
+    sessionServer
+      ..reachable = true
+      ..signedIn = kupac2;
+    server.orders = [orderOf('o2', const Pending(), buyer: kupac2)];
+    await sessions.logIn(username: 'kupac2', password: 'svezko-demo');
+    final second = await feed.refresh();
+    expect(second.pending, isEmpty, reason: 'drugi kupac ne vidi tuđa otkazivanja');
+    expect(server.keys, isEmpty, reason: 'ne šalje se u ime drugog kupca');
+
+    // Prvi kupac se vraća: otkazivanje odlazi na server.
+    await sessions.logOut();
+    sessionServer.signedIn = kupac1;
+    server.orders = [orderOf('o1', const Pending())];
+    await sessions.logIn(username: 'kupac1', password: 'svezko-demo');
+    await feed.refresh();
+    expect(server.keys, hasLength(1));
+    expect(await database.select(database.outbox).get(), isEmpty);
+  });
 }

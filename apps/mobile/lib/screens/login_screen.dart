@@ -48,10 +48,12 @@ class _LoginFormState extends State<_LoginForm> {
     LoginRejected() => 'Pogrešno korisničko ime ili lozinka.',
     LoginFailed() => 'Server nije dostupan. Proverite vezu i pokušajte ponovo.',
     _ => switch (widget.reason) {
-      SignOutReason.expired => 'Prijava je istekla. Vaši podaci su obrisani sa telefona. Prijavite se ponovo.',
+      SignOutReason.expired =>
+      'Prijava je istekla. Porudžbine i ponuda su obrisane sa telefona. '
+          'Ako ste otkazali porudžbinu bez mreže, otkazivanje je sačuvano i šalje se kada se ponovo prijavite.',
       SignOutReason.loggedOutOffline =>
-        'Odjavljeni ste bez veze sa serverom. Porudžbine i ponuda su obrisane sa ovog telefona, '
-            'a prijava na serveru ističe sama.',
+      'Odjavljeni ste bez veze sa serverom. Porudžbine i ponuda su obrisane sa ovog telefona, '
+          'a prijava na serveru ističe sama. Neposlata otkazivanja ostaju sačuvana i šalju se kada se ponovo prijavite.',
       SignOutReason.roleNotAllowed => widget.roleNotAllowedMessage,
       SignOutReason.unreachable => 'Server nije dostupan. Proverite vezu i pokušajte ponovo.',
       SignOutReason.loggedOut || null => null,

@@ -7,6 +7,38 @@ import '../theme/colors.dart';
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
 
+  Future<void> _logOut(BuildContext context) async {
+    final session = context.read<SessionBloc>();
+    final shop = context.read<ShopBloc>().state;
+    final waiting = shop is ShopLoaded ? shop.pending.length : 0;
+    if (waiting > 0) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Otkazivanje još nije poslato'),
+          content: Text(
+            '${waiting == 1 ? 'Jedno otkazivanje još nije stiglo' : 'Otkazivanja koja još nisu stigla'} '
+                'do proizvođača${waiting == 1 ? '' : ': $waiting'}. '
+                'Ostaje sačuvano na ovom telefonu i šalje se kada se ponovo prijavite. '
+                'Drugi kupac na ovom telefonu ga neće videti.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Ostani prijavljen'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Odjavi se'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
+    session.add(const SessionLogOutRequested());
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -219,9 +251,8 @@ class ProfileScreen extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: OutlinedButton.icon(
-                // Odjava briše token sa uređaja (i kolačić na serveru);
-                // SessionGate tada prikazuje ekran za prijavu.
-                  onPressed: () => context.read<SessionBloc>().add(const SessionLogOutRequested()),
+
+                onPressed: () => _logOut(context),
                 icon: const Icon(Icons.logout),
                 label: const Text('Odjavi se'),
                 style: OutlinedButton.styleFrom(
